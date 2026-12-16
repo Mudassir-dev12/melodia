@@ -824,6 +824,12 @@ fun SettingScreen(
     var showCloudSyncDialog by rememberSaveable {
         mutableStateOf(false)
     }
+    var showChangeEmailDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var showChangePasswordDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
     val vpsSyncState by viewModel.vpsSyncState.collectAsStateWithLifecycle()
     var showThirdPartyLibraries by rememberSaveable {
         mutableStateOf(false)
@@ -986,6 +992,16 @@ fun SettingScreen(
                                         viewModel.vpsSyncNow()
                                     }
                                 },
+                            )
+                            SettingItem(
+                                title = "Change Email",
+                                subtitle = vpsSyncState.userEmail,
+                                onClick = { showChangeEmailDialog = true },
+                            )
+                            SettingItem(
+                                title = "Change Password",
+                                subtitle = "Update your Melodia Cloud password",
+                                onClick = { showChangePasswordDialog = true },
                             )
                         }
                     }
@@ -3484,7 +3500,10 @@ fun SettingScreen(
             mutableStateOf(vpsSyncState.userEmail)
         }
         var passwordInput by remember { mutableStateOf("") }
+        var resetCodeInput by remember { mutableStateOf("") }
         var isRegisterMode by remember { mutableStateOf(false) }
+        var isForgotMode by remember { mutableStateOf(false) }
+        var statusMessage by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showCloudSyncDialog = false },
@@ -3493,6 +3512,7 @@ fun SettingScreen(
                     text =
                         when {
                             vpsSyncState.isSignedIn -> "Melodia Cloud Sync"
+                            isForgotMode -> "Reset Password"
                             isRegisterMode -> "Create Cloud Account"
                             else -> "Sign in to Melodia Cloud"
                         },
@@ -3512,6 +3532,50 @@ fun SettingScreen(
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                    } else if (isForgotMode) {
+                        TextField(
+                            value = serverUrlInput,
+                            onValueChange = { serverUrlInput = it },
+                            label = { Text("VPS Server URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(
+                            onClick = {
+                                viewModel.vpsForgotPassword(serverUrlInput, emailInput) { res ->
+                                    statusMessage = res.getOrElse { it.message ?: "Failed to request code" }
+                                }
+                            },
+                        ) {
+                            Text("Send Reset Code")
+                        }
+                        TextField(
+                            value = resetCodeInput,
+                            onValueChange = { resetCodeInput = it },
+                            label = { Text("6-digit Reset Code") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            label = { Text("New Password (min 8 chars)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        statusMessage?.let { msg ->
+                            Text(text = msg, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { isForgotMode = false }) {
+                            Text("Back to Sign In")
                         }
                     } else {
                         TextField(
@@ -3551,6 +3615,11 @@ fun SettingScreen(
                                 },
                             )
                         }
+                        if (!isRegisterMode) {
+                            TextButton(onClick = { isForgotMode = true }) {
+                                Text("Forgot password?")
+                            }
+                        }
                     }
                 }
             },
@@ -3563,6 +3632,26 @@ fun SettingScreen(
                         },
                     ) {
                         Text("Sync Now")
+                    }
+                } else if (isForgotMode) {
+                    TextButton(
+                        onClick = {
+                            viewModel.vpsResetPassword(
+                                serverUrl = serverUrlInput,
+                                email = emailInput,
+                                code = resetCodeInput,
+                                newPassword = passwordInput,
+                            ) { res ->
+                                res.onSuccess {
+                                    statusMessage = it
+                                    isForgotMode = false
+                                }.onFailure {
+                                    statusMessage = it.message ?: "Reset failed"
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Reset Password")
                     }
                 } else {
                     TextButton(
@@ -3595,6 +3684,102 @@ fun SettingScreen(
                     TextButton(onClick = { showCloudSyncDialog = false }) {
                         Text(stringResource(Res.string.cancel))
                     }
+                }
+            },
+        )
+    }
+    if (showChangeEmailDialog) {
+        var currentPassword by remember { mutableStateOf("") }
+        var newEmail by remember { mutableStateOf("") }
+        var errorMsg by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showChangeEmailDialog = false },
+            title = { Text("Change Email") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextField(
+                        value = newEmail,
+                        onValueChange = { newEmail = it },
+                        label = { Text("New Email") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextField(
+                        value = currentPassword,
+                        onValueChange = { currentPassword = it },
+                        label = { Text("Current Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    errorMsg?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.vpsChangeEmail(currentPassword, newEmail) { res ->
+                            res.onSuccess { showChangeEmailDialog = false }
+                                .onFailure { errorMsg = it.message ?: "Failed to change email" }
+                        }
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangeEmailDialog = false }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+        )
+    }
+    if (showChangePasswordDialog) {
+        var currentPassword by remember { mutableStateOf("") }
+        var newPassword by remember { mutableStateOf("") }
+        var errorMsg by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showChangePasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextField(
+                        value = currentPassword,
+                        onValueChange = { currentPassword = it },
+                        label = { Text("Current Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = { Text("New Password (min 8 chars)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    errorMsg?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.vpsChangePassword(currentPassword, newPassword) { res ->
+                            res.onSuccess { showChangePasswordDialog = false }
+                                .onFailure { errorMsg = it.message ?: "Failed to change password" }
+                        }
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePasswordDialog = false }) {
+                    Text(stringResource(Res.string.cancel))
                 }
             },
         )

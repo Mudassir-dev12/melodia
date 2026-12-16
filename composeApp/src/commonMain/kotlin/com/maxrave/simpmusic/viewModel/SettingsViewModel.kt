@@ -183,6 +183,50 @@ class SettingsViewModel(
         }
     }
 
+    fun vpsChangePassword(
+        currentPassword: String,
+        newPassword: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            onResult(vpsSyncRepository.changePassword(currentPassword, newPassword))
+        }
+    }
+
+    fun vpsChangeEmail(
+        currentPassword: String,
+        newEmail: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            onResult(vpsSyncRepository.changeEmail(currentPassword, newEmail))
+        }
+    }
+
+    fun vpsForgotPassword(
+        serverUrl: String,
+        email: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(serverUrl)
+            onResult(vpsSyncRepository.forgotPassword(email))
+        }
+    }
+
+    fun vpsResetPassword(
+        serverUrl: String,
+        email: String,
+        code: String,
+        newPassword: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(serverUrl)
+            onResult(vpsSyncRepository.resetPassword(email, code, newPassword))
+        }
+    }
+
     fun vpsSyncNow() {
         viewModelScope.launch {
             val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
