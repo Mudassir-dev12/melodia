@@ -229,36 +229,53 @@ class SettingsViewModel(
 
     fun vpsSyncNow() {
         viewModelScope.launch {
-            val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
-            PlaylistTrimManager.trims.value.forEach { (key, range) ->
-                val sep = key.indexOf("::")
-                if (sep <= 0) return@forEach
-                val playlistId = key.substring(0, sep).toLongOrNull() ?: return@forEach
-                val videoId = key.substring(sep + 2)
-                if (videoId.isEmpty()) return@forEach
-                trimsByPlaylist
-                    .getOrPut(playlistId) { mutableListOf() }
-                    .add(
-                        PlaylistTrimWire(
-                            videoId = videoId,
-                            startMs = range.startMs,
-                            endMs = range.endMs,
-                            mode = range.mode.name,
-                        ),
-                    )
-            }
+            val trimsByPlaylist = collectTrimsByPlaylist()
             val result = vpsSyncRepository.syncNow(trimsByPlaylist)
-            result.onSuccess { synced ->
-                synced.trimsByPlaylistId.forEach { (playlistId, wires) ->
-                    val mapped =
-                        wires.associate { wire ->
-                            val mode =
-                                runCatching { TrimMode.valueOf(wire.mode) }
-                                    .getOrDefault(TrimMode.KEEP_SEGMENT)
-                            wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
-                        }
-                    PlaylistTrimManager.mergePlaylistTrims(playlistId, mapped)
-                }
+            applyRestoredTrims(result)
+        }
+    }
+
+    fun vpsForceResyncAll() {
+        viewModelScope.launch {
+            val trimsByPlaylist = collectTrimsByPlaylist()
+            val result = vpsSyncRepository.forceResyncAll(trimsByPlaylist)
+            applyRestoredTrims(result)
+        }
+    }
+
+    private fun collectTrimsByPlaylist(): Map<Long, List<PlaylistTrimWire>> {
+        val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
+        PlaylistTrimManager.trims.value.forEach { (key, range) ->
+            val sep = key.indexOf("::")
+            if (sep <= 0) return@forEach
+            val playlistId = key.substring(0, sep).toLongOrNull() ?: return@forEach
+            val videoId = key.substring(sep + 2)
+            if (videoId.isEmpty()) return@forEach
+            trimsByPlaylist
+                .getOrPut(playlistId) { mutableListOf() }
+                .add(
+                    PlaylistTrimWire(
+                        videoId = videoId,
+                        startMs = range.startMs,
+                        endMs = range.endMs,
+                        mode = range.mode.name,
+                    ),
+                )
+        }
+        return trimsByPlaylist
+    }
+
+    private fun applyRestoredTrims(result: Result<com.maxrave.domain.repository.VpsSyncResult>) {
+        result.onSuccess { synced ->
+            synced.trimsByPlaylistId.forEach { (playlistId, wires) ->
+                val mapped =
+                    wires.associate { wire ->
+                        val mode =
+                            runCatching { TrimMode.valueOf(wire.mode) }
+                                .getOrDefault(TrimMode.KEEP_SEGMENT)
+                        wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
+                    }
+                PlaylistTrimManager.replacePlaylistTrims(playlistId, mapped)
             }
         }
     }

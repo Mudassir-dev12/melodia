@@ -994,6 +994,15 @@ fun SettingScreen(
                                 },
                             )
                             SettingItem(
+                                title = "Re-sync Everything",
+                                subtitle = "Force a full re-download of playlists, trims, likes, and history",
+                                onClick = {
+                                    if (!vpsSyncState.isSyncing) {
+                                        viewModel.vpsForceResyncAll()
+                                    }
+                                },
+                            )
+                            SettingItem(
                                 title = "Change Email",
                                 subtitle = vpsSyncState.userEmail,
                                 onClick = { showChangeEmailDialog = true },

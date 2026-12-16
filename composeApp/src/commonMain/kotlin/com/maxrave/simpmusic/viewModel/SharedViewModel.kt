@@ -627,7 +627,7 @@ class SharedViewModel(
                                     .getOrDefault(TrimMode.KEEP_SEGMENT)
                             wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
                         }
-                    PlaylistTrimManager.mergePlaylistTrims(playlistId, mapped)
+                    PlaylistTrimManager.replacePlaylistTrims(playlistId, mapped)
                 }
             },
         )
