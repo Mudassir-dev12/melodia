@@ -821,6 +821,10 @@ fun SettingScreen(
     var showLibrarySyncDialog by rememberSaveable {
         mutableStateOf(false)
     }
+    var showCloudSyncDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    val vpsSyncState by viewModel.vpsSyncState.collectAsStateWithLifecycle()
     var showThirdPartyLibraries by rememberSaveable {
         mutableStateOf(false)
     }
@@ -951,6 +955,39 @@ fun SettingScreen(
                                 },
                             onClick = { showLibrarySyncDialog = true },
                         )
+                    }
+                    SettingGroup(title = "Melodia Cloud Sync") {
+                        SettingItem(
+                            title =
+                                if (vpsSyncState.isSignedIn) {
+                                    "Cloud Account (${vpsSyncState.userEmail})"
+                                } else {
+                                    "Sign in to Melodia Cloud"
+                                },
+                            subtitle =
+                                if (vpsSyncState.isSignedIn) {
+                                    "Server: ${vpsSyncState.serverUrl.ifBlank { "Not set" }}"
+                                } else {
+                                    "Optional: back up playlists, song trims, and linked accounts to your VPS"
+                                },
+                            onClick = { showCloudSyncDialog = true },
+                        )
+                        if (vpsSyncState.isSignedIn) {
+                            SettingItem(
+                                title = if (vpsSyncState.isSyncing) "Syncing..." else "Sync Now",
+                                subtitle =
+                                    when {
+                                        vpsSyncState.lastError != null -> "Error: ${vpsSyncState.lastError}"
+                                        vpsSyncState.lastSyncAt > 0L -> "Last synced ${syncedAgo(vpsSyncState.lastSyncAt)}"
+                                        else -> "Tap to back up and restore playlists, trims, and accounts"
+                                    },
+                                onClick = {
+                                    if (!vpsSyncState.isSyncing) {
+                                        viewModel.vpsSyncNow()
+                                    }
+                                },
+                            )
+                        }
                     }
                     SettingGroup(title = stringResource(Res.string.user_interface)) {
                         val themeModeLabels =
@@ -3438,6 +3475,129 @@ fun SettingScreen(
     }
     if (showLibrarySyncDialog) {
         LibrarySyncDialog(onDismiss = { showLibrarySyncDialog = false })
+    }
+    if (showCloudSyncDialog) {
+        var serverUrlInput by remember(vpsSyncState.serverUrl) {
+            mutableStateOf(vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" })
+        }
+        var emailInput by remember(vpsSyncState.userEmail) {
+            mutableStateOf(vpsSyncState.userEmail)
+        }
+        var passwordInput by remember { mutableStateOf("") }
+        var isRegisterMode by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showCloudSyncDialog = false },
+            title = {
+                Text(
+                    text =
+                        when {
+                            vpsSyncState.isSignedIn -> "Melodia Cloud Sync"
+                            isRegisterMode -> "Create Cloud Account"
+                            else -> "Sign in to Melodia Cloud"
+                        },
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (vpsSyncState.isSignedIn) {
+                        Text("Signed in as ${vpsSyncState.userEmail}")
+                        Text(
+                            text = "Server: ${vpsSyncState.serverUrl}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        vpsSyncState.lastError?.let { err ->
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else {
+                        TextField(
+                            value = serverUrlInput,
+                            onValueChange = { serverUrlInput = it },
+                            label = { Text("VPS Server URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            label = { Text("Password (min 8 chars)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        vpsSyncState.lastError?.let { err ->
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        TextButton(onClick = { isRegisterMode = !isRegisterMode }) {
+                            Text(
+                                if (isRegisterMode) {
+                                    "Already have an account? Sign in"
+                                } else {
+                                    "Need an account? Create one"
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (vpsSyncState.isSignedIn) {
+                    TextButton(
+                        onClick = {
+                            viewModel.vpsSyncNow()
+                            showCloudSyncDialog = false
+                        },
+                    ) {
+                        Text("Sync Now")
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            viewModel.vpsAuthenticate(
+                                serverUrl = serverUrlInput,
+                                email = emailInput,
+                                password = passwordInput,
+                                isRegister = isRegisterMode,
+                                onSuccess = { showCloudSyncDialog = false },
+                            )
+                        },
+                    ) {
+                        Text(if (isRegisterMode) "Register" else "Sign In")
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (vpsSyncState.isSignedIn) {
+                        TextButton(
+                            onClick = {
+                                viewModel.vpsSignOut()
+                                showCloudSyncDialog = false
+                            },
+                        ) {
+                            Text("Sign Out")
+                        }
+                    }
+                    TextButton(onClick = { showCloudSyncDialog = false }) {
+                        Text(stringResource(Res.string.cancel))
+                    }
+                }
+            },
+        )
     }
     if (showYouTubeAccountDialog) {
         BasicAlertDialog(

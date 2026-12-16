@@ -59,6 +59,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -318,6 +319,14 @@ fun HomeScreen(
 
     val openAppTime by sharedViewModel.openAppTime.collectAsStateWithLifecycle()
     val shareLyricsPermissions by sharedViewModel.shareSavedLyrics.collectAsStateWithLifecycle()
+    val vpsSyncState by sharedViewModel.vpsSyncState.collectAsStateWithLifecycle()
+    var showFirstInstallSignInDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (sharedViewModel.getString("melodia_onboarding_seen") != "true" && !vpsSyncState.isSignedIn) {
+            showFirstInstallSignInDialog = true
+        }
+    }
 
     // Launch banner inputs. App.kt's own dialogs, its Now Playing sheet and whether the user has
     // started using the app come down from App.kt; Home's dialogs are read where the banner is drawn.
@@ -741,6 +750,105 @@ fun HomeScreen(
             },
             onDismissRequest = {
                 viewModel.doneShowLogInAlert()
+            },
+        )
+    }
+
+    if (showFirstInstallSignInDialog) {
+        var serverUrlInput by remember(vpsSyncState.serverUrl) {
+            mutableStateOf(vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" })
+        }
+        var emailInput by remember { mutableStateOf("") }
+        var passwordInput by remember { mutableStateOf("") }
+        var isRegisterMode by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = {
+                sharedViewModel.putString("melodia_onboarding_seen", "true")
+                showFirstInstallSignInDialog = false
+            },
+            title = {
+                Text(
+                    text =
+                        if (isRegisterMode) {
+                            "Create Melodia Cloud Account"
+                        } else {
+                            "Welcome to Melodia"
+                        },
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Sign in to sync your playlists, song trims, and linked accounts across devices, or continue as a guest.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextField(
+                        value = serverUrlInput,
+                        onValueChange = { serverUrlInput = it },
+                        label = { Text("VPS Server URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Password (min 8 chars)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    vpsSyncState.lastError?.let { err ->
+                        Text(
+                            text = err,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    TextButton(onClick = { isRegisterMode = !isRegisterMode }) {
+                        Text(
+                            if (isRegisterMode) {
+                                "Already have an account? Sign in"
+                            } else {
+                                "Need an account? Create one"
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        sharedViewModel.vpsAuthenticateAndSync(
+                            serverUrl = serverUrlInput,
+                            email = emailInput,
+                            password = passwordInput,
+                            isRegister = isRegisterMode,
+                            onSuccess = {
+                                sharedViewModel.putString("melodia_onboarding_seen", "true")
+                                showFirstInstallSignInDialog = false
+                            },
+                        )
+                    },
+                ) {
+                    Text(if (isRegisterMode) "Register" else "Sign In")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        sharedViewModel.putString("melodia_onboarding_seen", "true")
+                        showFirstInstallSignInDialog = false
+                    },
+                ) {
+                    Text("Continue as Guest")
+                }
             },
         )
     }
