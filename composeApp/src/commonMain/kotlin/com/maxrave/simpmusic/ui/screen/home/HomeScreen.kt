@@ -50,11 +50,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,6 +84,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -166,6 +170,8 @@ import com.maxrave.simpmusic.ui.component.rememberHolderPainter
 import com.maxrave.simpmusic.ui.icon.Notifications
 import com.maxrave.simpmusic.ui.icon.Person
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.Visibility
+import com.maxrave.simpmusic.ui.icon.VisibilityOff
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
@@ -755,11 +761,10 @@ fun HomeScreen(
     }
 
     if (showFirstInstallSignInDialog) {
-        var serverUrlInput by remember(vpsSyncState.serverUrl) {
-            mutableStateOf(vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" })
-        }
+        val defaultServerUrl = vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" }
         var emailInput by remember { mutableStateOf("") }
         var passwordInput by remember { mutableStateOf("") }
+        var passwordVisible by remember { mutableStateOf(false) }
         var isRegisterMode by remember { mutableStateOf(false) }
 
         AlertDialog(
@@ -784,13 +789,6 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     TextField(
-                        value = serverUrlInput,
-                        onValueChange = { serverUrlInput = it },
-                        label = { Text("VPS Server URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
                         value = emailInput,
                         onValueChange = { emailInput = it },
                         label = { Text("Email") },
@@ -802,11 +800,29 @@ fun HomeScreen(
                         onValueChange = { passwordInput = it },
                         label = { Text("Password (min 8 chars)") },
                         singleLine = true,
+                        visualTransformation =
+                            if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     vpsSyncState.lastError?.let { err ->
+                        val friendlyErr =
+                            if (err.contains("not verified", ignoreCase = true) ||
+                                err.contains("certificate", ignoreCase = true)
+                            ) {
+                                "Cloud server SSL certificate is not configured yet. Please try again later or continue as Guest."
+                            } else {
+                                err
+                            }
                         Text(
-                            text = err,
+                            text = friendlyErr,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -824,9 +840,14 @@ fun HomeScreen(
             },
             confirmButton = {
                 Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         sharedViewModel.vpsAuthenticateAndSync(
-                            serverUrl = serverUrlInput,
+                            serverUrl = defaultServerUrl,
                             email = emailInput,
                             password = passwordInput,
                             isRegister = isRegisterMode,
@@ -837,7 +858,10 @@ fun HomeScreen(
                         )
                     },
                 ) {
-                    Text(if (isRegisterMode) "Register" else "Sign In")
+                    Text(
+                        text = if (isRegisterMode) "Register" else "Sign In",
+                        color = Color.White,
+                    )
                 }
             },
             dismissButton = {

@@ -620,21 +620,34 @@ class SharedViewModel(
             dataStoreManager.openApp()
             val trimJob =
                 launch {
+                    var lastHandledVideoId: String? = null
+                    var lastSkipVideoId: String? = null
+                    var lastSeekTargetMs: Long = -1L
                     timeline.collect { tl ->
                         if (tl.isLive || tl.total <= 0L) return@collect
                         val videoId = nowPlayingState.value?.songEntity?.videoId ?: return@collect
+                        if (videoId != lastHandledVideoId) {
+                            lastHandledVideoId = videoId
+                            lastSkipVideoId = null
+                            lastSeekTargetMs = -1L
+                        }
                         val trim = PlaylistTrimManager.getActiveTrim(videoId) ?: return@collect
                         when (trim.mode) {
                             TrimMode.KEEP_SEGMENT -> {
-                                if (tl.current < trim.startMs) {
-                                    mediaPlayerHandler.seekTo(trim.startMs)
-                                } else if (tl.current >= trim.endMs) {
-                                    mediaPlayerHandler.next()
+                                if (tl.current < trim.startMs && lastSeekTargetMs != trim.startMs) {
+                                    lastSeekTargetMs = trim.startMs
+                                    val pct = (trim.startMs.toFloat() / tl.total.toFloat() * 100f).coerceIn(0f, 100f)
+                                    mediaPlayerHandler.onPlayerEvent(PlayerEvent.UpdateProgress(pct))
+                                } else if (tl.current >= trim.endMs && lastSkipVideoId != videoId) {
+                                    lastSkipVideoId = videoId
+                                    mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next)
                                 }
                             }
                             TrimMode.CUT_MIDDLE -> {
-                                if (tl.current in trim.startMs until trim.endMs) {
-                                    mediaPlayerHandler.seekTo(trim.endMs)
+                                if (tl.current in trim.startMs until trim.endMs && lastSeekTargetMs != trim.endMs) {
+                                    lastSeekTargetMs = trim.endMs
+                                    val pct = (trim.endMs.toFloat() / tl.total.toFloat() * 100f).coerceIn(0f, 100f)
+                                    mediaPlayerHandler.onPlayerEvent(PlayerEvent.UpdateProgress(pct))
                                 }
                             }
                         }

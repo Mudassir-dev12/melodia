@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -74,6 +76,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -165,6 +169,8 @@ import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.Visibility
+import com.maxrave.simpmusic.ui.icon.VisibilityOff
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.DiscordLoginDestination
@@ -972,9 +978,9 @@ fun SettingScreen(
                                 },
                             subtitle =
                                 if (vpsSyncState.isSignedIn) {
-                                    "Server: ${vpsSyncState.serverUrl.ifBlank { "Not set" }}"
+                                    "Synced with Melodia Cloud"
                                 } else {
-                                    "Optional: back up playlists, song trims, and linked accounts to your VPS"
+                                    "Optional: back up playlists, song trims, and linked accounts"
                                 },
                             onClick = { showCloudSyncDialog = true },
                         )
@@ -3493,13 +3499,12 @@ fun SettingScreen(
         LibrarySyncDialog(onDismiss = { showLibrarySyncDialog = false })
     }
     if (showCloudSyncDialog) {
-        var serverUrlInput by remember(vpsSyncState.serverUrl) {
-            mutableStateOf(vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" })
-        }
+        val defaultServerUrl = vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" }
         var emailInput by remember(vpsSyncState.userEmail) {
             mutableStateOf(vpsSyncState.userEmail)
         }
         var passwordInput by remember { mutableStateOf("") }
+        var passwordVisible by remember { mutableStateOf(false) }
         var resetCodeInput by remember { mutableStateOf("") }
         var isRegisterMode by remember { mutableStateOf(false) }
         var isForgotMode by remember { mutableStateOf(false) }
@@ -3522,25 +3527,22 @@ fun SettingScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (vpsSyncState.isSignedIn) {
                         Text("Signed in as ${vpsSyncState.userEmail}")
-                        Text(
-                            text = "Server: ${vpsSyncState.serverUrl}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
                         vpsSyncState.lastError?.let { err ->
+                            val friendlyErr =
+                                if (err.contains("not verified", ignoreCase = true) ||
+                                    err.contains("certificate", ignoreCase = true)
+                                ) {
+                                    "Cloud server SSL certificate is not configured yet."
+                                } else {
+                                    err
+                                }
                             Text(
-                                text = err,
+                                text = friendlyErr,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     } else if (isForgotMode) {
-                        TextField(
-                            value = serverUrlInput,
-                            onValueChange = { serverUrlInput = it },
-                            label = { Text("VPS Server URL") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                         TextField(
                             value = emailInput,
                             onValueChange = { emailInput = it },
@@ -3550,7 +3552,7 @@ fun SettingScreen(
                         )
                         TextButton(
                             onClick = {
-                                viewModel.vpsForgotPassword(serverUrlInput, emailInput) { res ->
+                                viewModel.vpsForgotPassword(defaultServerUrl, emailInput) { res ->
                                     statusMessage = res.getOrElse { it.message ?: "Failed to request code" }
                                 }
                             },
@@ -3569,6 +3571,16 @@ fun SettingScreen(
                             onValueChange = { passwordInput = it },
                             label = { Text("New Password (min 8 chars)") },
                             singleLine = true,
+                            visualTransformation =
+                                if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         statusMessage?.let { msg ->
@@ -3578,13 +3590,6 @@ fun SettingScreen(
                             Text("Back to Sign In")
                         }
                     } else {
-                        TextField(
-                            value = serverUrlInput,
-                            onValueChange = { serverUrlInput = it },
-                            label = { Text("VPS Server URL") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                         TextField(
                             value = emailInput,
                             onValueChange = { emailInput = it },
@@ -3597,11 +3602,29 @@ fun SettingScreen(
                             onValueChange = { passwordInput = it },
                             label = { Text("Password (min 8 chars)") },
                             singleLine = true,
+                            visualTransformation =
+                                if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         vpsSyncState.lastError?.let { err ->
+                            val friendlyErr =
+                                if (err.contains("not verified", ignoreCase = true) ||
+                                    err.contains("certificate", ignoreCase = true)
+                                ) {
+                                    "Cloud server SSL certificate is not configured yet."
+                                } else {
+                                    err
+                                }
                             Text(
-                                text = err,
+                                text = friendlyErr,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -3625,19 +3648,29 @@ fun SettingScreen(
             },
             confirmButton = {
                 if (vpsSyncState.isSignedIn) {
-                    TextButton(
+                    Button(
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF01238),
+                                contentColor = Color.White,
+                            ),
                         onClick = {
                             viewModel.vpsSyncNow()
                             showCloudSyncDialog = false
                         },
                     ) {
-                        Text("Sync Now")
+                        Text("Sync Now", color = Color.White)
                     }
                 } else if (isForgotMode) {
-                    TextButton(
+                    Button(
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF01238),
+                                contentColor = Color.White,
+                            ),
                         onClick = {
                             viewModel.vpsResetPassword(
-                                serverUrl = serverUrlInput,
+                                serverUrl = defaultServerUrl,
                                 email = emailInput,
                                 code = resetCodeInput,
                                 newPassword = passwordInput,
@@ -3651,13 +3684,18 @@ fun SettingScreen(
                             }
                         },
                     ) {
-                        Text("Reset Password")
+                        Text("Reset Password", color = Color.White)
                     }
                 } else {
-                    TextButton(
+                    Button(
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF01238),
+                                contentColor = Color.White,
+                            ),
                         onClick = {
                             viewModel.vpsAuthenticate(
-                                serverUrl = serverUrlInput,
+                                serverUrl = defaultServerUrl,
                                 email = emailInput,
                                 password = passwordInput,
                                 isRegister = isRegisterMode,
@@ -3665,7 +3703,10 @@ fun SettingScreen(
                             )
                         },
                     ) {
-                        Text(if (isRegisterMode) "Register" else "Sign In")
+                        Text(
+                            text = if (isRegisterMode) "Register" else "Sign In",
+                            color = Color.White,
+                        )
                     }
                 }
             },
@@ -3690,6 +3731,7 @@ fun SettingScreen(
     }
     if (showChangeEmailDialog) {
         var currentPassword by remember { mutableStateOf("") }
+        var currentPasswordVisible by remember { mutableStateOf(false) }
         var newEmail by remember { mutableStateOf("") }
         var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -3710,6 +3752,16 @@ fun SettingScreen(
                         onValueChange = { currentPassword = it },
                         label = { Text("Current Password") },
                         singleLine = true,
+                        visualTransformation =
+                            if (currentPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { currentPasswordVisible = !currentPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (currentPasswordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (currentPasswordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     errorMsg?.let {
@@ -3718,7 +3770,12 @@ fun SettingScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         viewModel.vpsChangeEmail(currentPassword, newEmail) { res ->
                             res.onSuccess { showChangeEmailDialog = false }
@@ -3726,7 +3783,7 @@ fun SettingScreen(
                         }
                     },
                 ) {
-                    Text("Save")
+                    Text("Save", color = Color.White)
                 }
             },
             dismissButton = {
@@ -3738,7 +3795,9 @@ fun SettingScreen(
     }
     if (showChangePasswordDialog) {
         var currentPassword by remember { mutableStateOf("") }
+        var currentPasswordVisible by remember { mutableStateOf(false) }
         var newPassword by remember { mutableStateOf("") }
+        var newPasswordVisible by remember { mutableStateOf(false) }
         var errorMsg by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
@@ -3751,6 +3810,16 @@ fun SettingScreen(
                         onValueChange = { currentPassword = it },
                         label = { Text("Current Password") },
                         singleLine = true,
+                        visualTransformation =
+                            if (currentPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { currentPasswordVisible = !currentPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (currentPasswordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (currentPasswordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     TextField(
@@ -3758,6 +3827,16 @@ fun SettingScreen(
                         onValueChange = { newPassword = it },
                         label = { Text("New Password (min 8 chars)") },
                         singleLine = true,
+                        visualTransformation =
+                            if (newPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { newPasswordVisible = !newPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (newPasswordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (newPasswordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     errorMsg?.let {
@@ -3766,7 +3845,12 @@ fun SettingScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         viewModel.vpsChangePassword(currentPassword, newPassword) { res ->
                             res.onSuccess { showChangePasswordDialog = false }
@@ -3774,7 +3858,7 @@ fun SettingScreen(
                         }
                     },
                 ) {
-                    Text("Save")
+                    Text("Save", color = Color.White)
                 }
             },
             dismissButton = {
