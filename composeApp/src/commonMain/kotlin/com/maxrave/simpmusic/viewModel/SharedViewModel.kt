@@ -31,8 +31,12 @@ import com.maxrave.domain.data.model.download.DownloadProgress
 import com.maxrave.domain.data.model.intent.GenericIntent
 import com.maxrave.domain.data.model.metadata.Lyrics
 import com.maxrave.domain.data.model.promo.Promo
+import com.maxrave.domain.repository.PlaylistTrimWire
+import com.maxrave.domain.repository.VpsSyncRepository
+import com.maxrave.domain.repository.VpsSyncState
 import com.maxrave.simpmusic.ui.component.PlaylistTrimManager
 import com.maxrave.simpmusic.ui.component.TrimMode
+import com.maxrave.simpmusic.ui.component.TrimRange
 import com.maxrave.domain.data.model.streams.TimeLine
 import com.maxrave.domain.data.model.update.UpdateData
 import com.maxrave.domain.data.player.GenericCastState
@@ -179,7 +183,60 @@ class SharedViewModel(
     private val discordRepository: DiscordRepository,
     private val librarySyncRepository: LibrarySyncRepository,
     private val usageStatisticsRepository: UsageStatisticsRepository,
+    private val vpsSyncRepository: VpsSyncRepository,
 ) : BaseViewModel() {
+    val vpsSyncState: StateFlow<VpsSyncState> get() = vpsSyncRepository.state
+
+    fun vpsAuthenticateAndSync(
+        serverUrl: String,
+        email: String,
+        password: String,
+        isRegister: Boolean,
+        onSuccess: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(serverUrl)
+            val authResult =
+                if (isRegister) {
+                    vpsSyncRepository.register(email, password)
+                } else {
+                    vpsSyncRepository.login(email, password)
+                }
+            if (authResult.isSuccess) {
+                val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
+                PlaylistTrimManager.trims.value.forEach { (key, range) ->
+                    val sep = key.indexOf("::")
+                    if (sep <= 0) return@forEach
+                    val playlistId = key.substring(0, sep).toLongOrNull() ?: return@forEach
+                    val videoId = key.substring(sep + 2)
+                    if (videoId.isEmpty()) return@forEach
+                    trimsByPlaylist
+                        .getOrPut(playlistId) { mutableListOf() }
+                        .add(
+                            PlaylistTrimWire(
+                                videoId = videoId,
+                                startMs = range.startMs,
+                                endMs = range.endMs,
+                                mode = range.mode.name,
+                            ),
+                        )
+                }
+                vpsSyncRepository.syncNow(trimsByPlaylist).onSuccess { synced ->
+                    synced.trimsByPlaylistId.forEach { (playlistId, wires) ->
+                        val mapped =
+                            wires.associate { wire ->
+                                val mode =
+                                    runCatching { TrimMode.valueOf(wire.mode) }
+                                        .getOrDefault(TrimMode.KEEP_SEGMENT)
+                                wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
+                            }
+                        PlaylistTrimManager.mergePlaylistTrims(playlistId, mapped)
+                    }
+                }
+                onSuccess()
+            }
+        }
+    }
     var isFirstLiked: Boolean = false
     var isFirstMiniplayer: Boolean = false
     var isFirstSuggestions: Boolean = false
@@ -538,6 +595,7 @@ class SharedViewModel(
     }
 
     init {
+        PlaylistTrimManager.bind(dataStoreManager, viewModelScope)
         startUsageStatistics()
         if (getPlatform() == Platform.Desktop) {
             viewModelScope.launch {

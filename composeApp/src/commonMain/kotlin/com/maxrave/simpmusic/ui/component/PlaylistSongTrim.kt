@@ -30,17 +30,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.maxrave.domain.data.entities.SongEntity
+import com.maxrave.domain.manager.DataStoreManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.math.roundToLong
 
+@Serializable
 enum class TrimMode {
     KEEP_SEGMENT,
     CUT_MIDDLE,
 }
 
+@Serializable
 data class TrimRange(
     val startMs: Long,
     val endMs: Long,
@@ -52,25 +61,80 @@ data class TrimRange(
  * inside a specific playlist without affecting the full song elsewhere.
  */
 object PlaylistTrimManager {
+    private val trimJson = Json { ignoreUnknownKeys = true }
     private val _trims = MutableStateFlow<Map<String, TrimRange>>(emptyMap())
     val trims: StateFlow<Map<String, TrimRange>> = _trims.asStateFlow()
 
     val activePlaylistId = MutableStateFlow<Long?>(null)
+
+    private var boundDataStore: DataStoreManager? = null
+    private var boundScope: CoroutineScope? = null
+
+    fun bind(
+        dataStoreManager: DataStoreManager,
+        scope: CoroutineScope,
+    ) {
+        boundDataStore = dataStoreManager
+        boundScope = scope
+        scope.launch {
+            val raw = dataStoreManager.playlistTrimsJson.first()
+            if (raw.isNotBlank()) {
+                runCatching { trimJson.decodeFromString<Map<String, TrimRange>>(raw) }
+                    .onSuccess { loaded ->
+                        _trims.update { current -> loaded + current }
+                    }
+            }
+        }
+    }
+
+    private fun persist(map: Map<String, TrimRange>) {
+        val ds = boundDataStore ?: return
+        val scope = boundScope ?: return
+        val encoded = runCatching { trimJson.encodeToString(map) }.getOrNull() ?: return
+        scope.launch { ds.setPlaylistTrimsJson(encoded) }
+    }
 
     private fun key(playlistId: Long, videoId: String): String = "$playlistId::$videoId"
 
     fun getTrim(playlistId: Long, videoId: String): TrimRange? = _trims.value[key(playlistId, videoId)]
 
     fun setTrim(playlistId: Long, videoId: String, range: TrimRange) {
+        var snapshot: Map<String, TrimRange> = emptyMap()
         _trims.update { current ->
-            current + (key(playlistId, videoId) to range)
+            (current + (key(playlistId, videoId) to range)).also { snapshot = it }
         }
+        persist(snapshot)
     }
 
     fun clearTrim(playlistId: Long, videoId: String) {
+        var snapshot: Map<String, TrimRange> = emptyMap()
         _trims.update { current ->
-            current - key(playlistId, videoId)
+            (current - key(playlistId, videoId)).also { snapshot = it }
         }
+        persist(snapshot)
+    }
+
+    fun trimsForPlaylist(playlistId: Long): Map<String, TrimRange> {
+        val prefix = "$playlistId::"
+        return _trims.value
+            .filterKeys { it.startsWith(prefix) }
+            .mapKeys { (k, _) -> k.removePrefix(prefix) }
+    }
+
+    fun mergePlaylistTrims(playlistId: Long, incoming: Map<String, TrimRange>) {
+        if (incoming.isEmpty()) return
+        var snapshot: Map<String, TrimRange> = emptyMap()
+        _trims.update { current ->
+            val updated = current.toMutableMap()
+            incoming.forEach { (videoId, range) ->
+                val k = key(playlistId, videoId)
+                if (!updated.containsKey(k)) {
+                    updated[k] = range
+                }
+            }
+            updated.toMap().also { snapshot = it }
+        }
+        persist(snapshot)
     }
 
     fun getActiveTrim(videoId: String): TrimRange? {

@@ -40,7 +40,13 @@ import com.maxrave.domain.data.model.librarysync.LibrarySyncState
 import com.maxrave.domain.repository.CommonRepository
 import com.maxrave.domain.repository.LyricsRomanizerRepository
 import com.maxrave.domain.repository.PlaybackPositionRepository
+import com.maxrave.domain.repository.PlaylistTrimWire
 import com.maxrave.domain.repository.SongRepository
+import com.maxrave.domain.repository.VpsSyncRepository
+import com.maxrave.domain.repository.VpsSyncState
+import com.maxrave.simpmusic.ui.component.PlaylistTrimManager
+import com.maxrave.simpmusic.ui.component.TrimMode
+import com.maxrave.simpmusic.ui.component.TrimRange
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
@@ -131,6 +137,7 @@ class SettingsViewModel(
     private val librarySyncRepository: LibrarySyncRepository,
     private val playbackPositionRepository: PlaybackPositionRepository,
     private val equalizerRepository: EqualizerRepository,
+    private val vpsSyncRepository: VpsSyncRepository,
 ) : BaseViewModel() {
     private val databasePath: String? = commonRepository.getDatabasePath()
     private val downloadUtils: DownloadHandler by inject()
@@ -141,6 +148,120 @@ class SettingsViewModel(
     /** Library sync (#2663): clearing history and restoring a backup both leave the pairing. */
     val librarySyncPaired: Boolean get() = librarySyncRepository.state.value.isPaired
     val librarySyncState: StateFlow<LibrarySyncState> get() = librarySyncRepository.state
+    val vpsSyncState: StateFlow<VpsSyncState> get() = vpsSyncRepository.state
+
+    fun setVpsServerUrl(url: String) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(url)
+        }
+    }
+
+    fun vpsAuthenticate(
+        serverUrl: String,
+        email: String,
+        password: String,
+        isRegister: Boolean,
+        onSuccess: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(serverUrl)
+            val result =
+                if (isRegister) {
+                    vpsSyncRepository.register(email, password)
+                } else {
+                    vpsSyncRepository.login(email, password)
+                }
+            if (result.isSuccess) {
+                onSuccess()
+            }
+        }
+    }
+
+    fun vpsSignOut() {
+        viewModelScope.launch {
+            vpsSyncRepository.signOut()
+        }
+    }
+
+    fun vpsChangePassword(
+        currentPassword: String,
+        newPassword: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            onResult(vpsSyncRepository.changePassword(currentPassword, newPassword))
+        }
+    }
+
+    fun vpsChangeEmail(
+        currentPassword: String,
+        newEmail: String,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            onResult(vpsSyncRepository.changeEmail(currentPassword, newEmail))
+        }
+    }
+
+    fun vpsForgotPassword(
+        serverUrl: String,
+        email: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(serverUrl)
+            onResult(vpsSyncRepository.forgotPassword(email))
+        }
+    }
+
+    fun vpsResetPassword(
+        serverUrl: String,
+        email: String,
+        code: String,
+        newPassword: String,
+        onResult: (Result<String>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            vpsSyncRepository.setServerUrl(serverUrl)
+            onResult(vpsSyncRepository.resetPassword(email, code, newPassword))
+        }
+    }
+
+    fun vpsSyncNow() {
+        viewModelScope.launch {
+            val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
+            PlaylistTrimManager.trims.value.forEach { (key, range) ->
+                val sep = key.indexOf("::")
+                if (sep <= 0) return@forEach
+                val playlistId = key.substring(0, sep).toLongOrNull() ?: return@forEach
+                val videoId = key.substring(sep + 2)
+                if (videoId.isEmpty()) return@forEach
+                trimsByPlaylist
+                    .getOrPut(playlistId) { mutableListOf() }
+                    .add(
+                        PlaylistTrimWire(
+                            videoId = videoId,
+                            startMs = range.startMs,
+                            endMs = range.endMs,
+                            mode = range.mode.name,
+                        ),
+                    )
+            }
+            val result = vpsSyncRepository.syncNow(trimsByPlaylist)
+            result.onSuccess { synced ->
+                synced.trimsByPlaylistId.forEach { (playlistId, wires) ->
+                    val mapped =
+                        wires.associate { wire ->
+                            val mode =
+                                runCatching { TrimMode.valueOf(wire.mode) }
+                                    .getOrDefault(TrimMode.KEEP_SEGMENT)
+                            wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
+                        }
+                    PlaylistTrimManager.mergePlaylistTrims(playlistId, mapped)
+                }
+            }
+        }
+    }
 
     /** READY everywhere the dictionary is bundled (Desktop), so only Android ever leaves it. */
     val japaneseDictionaryState: StateFlow<RomanizationDictionaryState> =
