@@ -67,7 +67,7 @@
 
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 12px;
       margin-bottom: 20px;
     }
@@ -167,6 +167,7 @@
     <section class="stats-grid">
       <div class="stat-card"><span>Total Page Visits</span><strong id="s-visits">0</strong></div>
       <div class="stat-card"><span>Unique IPs</span><strong id="s-unique">0</strong></div>
+      <div class="stat-card"><span>Unique Devices</span><strong id="s-devices">0</strong></div>
       <div class="stat-card"><span>Total APK Downloads</span><strong id="s-downloads">0</strong></div>
       <div class="stat-card"><span>Melodia Downloads</span><strong id="s-full">0</strong></div>
       <div class="stat-card"><span>Melodia Lite Downloads</span><strong id="s-lite">0</strong></div>
@@ -178,8 +179,9 @@
         <div id="apk-breakdown"></div>
       </div>
       <div class="panel">
-        <h3>Visitors by OS / Platform</h3>
+        <h3>Visitors by OS / Device Model</h3>
         <div id="os-breakdown"></div>
+        <div id="model-breakdown" style="margin-top:12px;"></div>
       </div>
     </section>
 
@@ -203,6 +205,8 @@
             <th>Event</th>
             <th>Target</th>
             <th>IP Address</th>
+            <th>Device ID</th>
+            <th>Model / Specs</th>
             <th>OS / Device</th>
             <th>Browser</th>
             <th>Lang / TZ</th>
@@ -231,12 +235,14 @@
 
       document.getElementById("s-visits").textContent = data.summary.totalVisits;
       document.getElementById("s-unique").textContent = data.summary.uniqueVisitors;
+      document.getElementById("s-devices").textContent = data.summary.uniqueDevices || 0;
       document.getElementById("s-downloads").textContent = data.summary.totalDownloads;
       document.getElementById("s-full").textContent = data.summary.fullDownloads;
       document.getElementById("s-lite").textContent = data.summary.liteDownloads;
 
       renderKv("apk-breakdown", data.apkCounts, "No downloads recorded yet");
       renderKv("os-breakdown", data.osCounts, "No visits recorded yet");
+      renderKv("model-breakdown", data.modelCounts, "No device models reported yet");
       allEvents = data.recentEvents || [];
       renderTable();
     }
@@ -267,11 +273,14 @@
           const cls = e.type === "DOWNLOAD" ? "tag-dl" : e.type === "VISIT" ? "tag-visit" : "tag-client";
           const time = (e.ts || "").replace("T", " ").slice(0, 19);
           const langTz = [e.lang, e.tz].filter(Boolean).join(" / ");
+          const specs = [e.model, e.arch, e.cores ? e.cores + "c" : "", e.ramGb ? e.ramGb + "GB" : ""].filter(Boolean).join(" · ");
           return `<tr>
             <td class="mono">${esc(time)}</td>
             <td><span class="tag ${cls}">${esc(e.type)}</span></td>
             <td class="mono">${esc(e.target || "")}</td>
             <td class="mono">${esc(e.ip || "")}</td>
+            <td class="mono">${esc(e.deviceId || "-")}</td>
+            <td>${esc(specs || "-")}</td>
             <td>${esc((e.os || "") + " (" + (e.device || "") + ")")}</td>
             <td>${esc(e.browser || "")}</td>
             <td>${esc(langTz)}</td>
@@ -304,7 +313,7 @@
     }
 
     function exportCsv() {
-      const headers = ["ts", "type", "target", "ip", "os", "device", "browser", "lang", "tz", "screen", "referer"];
+      const headers = ["ts", "type", "target", "ip", "deviceId", "model", "arch", "cores", "ramGb", "gpu", "os", "device", "browser", "lang", "tz", "screen", "referer"];
       const rows = [headers.join(",")].concat(
         allEvents.map((e) => headers.map((h) => `"${String(e[h] || "").replace(/"/g, '""')}"`).join(","))
       );

@@ -246,6 +246,12 @@ const server = http.createServer(async (req, res) => {
       type: payload.type === "CLICK_DOWNLOAD" ? "CLICK_DOWNLOAD" : "CLIENT_INFO",
       target: String(payload.target || "/").slice(0, 120),
       ip: getClientIp(req),
+      deviceId: String(payload.deviceId || "").slice(0, 32),
+      model: String(payload.model || req.headers["sec-ch-ua-model"] || "").replace(/"/g, "").slice(0, 64),
+      arch: String(payload.arch || "").slice(0, 24),
+      cores: payload.cores ? String(payload.cores).slice(0, 8) : "",
+      ramGb: payload.ramGb ? String(payload.ramGb).slice(0, 8) : "",
+      gpu: String(payload.gpu || "").slice(0, 80),
       ua,
       os: parsed.os,
       browser: parsed.browser,
@@ -298,8 +304,10 @@ const server = http.createServer(async (req, res) => {
     const visits = events.filter((e) => e.type === "VISIT");
     const downloads = events.filter((e) => e.type === "DOWNLOAD");
     const uniqueIps = new Set(events.map((e) => e.ip).filter(Boolean));
+    const uniqueDevices = new Set(events.map((e) => e.deviceId).filter(Boolean));
     const apkCounts = {};
     const osCounts = {};
+    const modelCounts = {};
     const countryLangCounts = {};
 
     for (const d of downloads) {
@@ -310,17 +318,24 @@ const server = http.createServer(async (req, res) => {
       const lang = (e.lang || "unknown").split("-")[0] || "unknown";
       countryLangCounts[lang] = (countryLangCounts[lang] || 0) + 1;
     }
+    for (const e of events) {
+      if (e.model) {
+        modelCounts[e.model] = (modelCounts[e.model] || 0) + 1;
+      }
+    }
 
     sendJson(res, 200, {
       summary: {
         totalVisits: visits.length,
         uniqueVisitors: uniqueIps.size,
+        uniqueDevices: uniqueDevices.size,
         totalDownloads: downloads.length,
         fullDownloads: downloads.filter((d) => !String(d.target).includes("-lite-")).length,
         liteDownloads: downloads.filter((d) => String(d.target).includes("-lite-")).length,
       },
       apkCounts,
       osCounts,
+      modelCounts,
       langCounts: countryLangCounts,
       recentEvents: events.slice(-MAX_RETURNED_EVENTS).reverse(),
     });

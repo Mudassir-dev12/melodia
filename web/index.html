@@ -681,23 +681,85 @@
       if (e.key === "ArrowRight") stepLightbox(1);
     });
 
-    // Silent server-side analytics beacon (only sends when served over HTTP/HTTPS)
+    // Device analytics beacon (only sends when served over HTTP/HTTPS)
     (function () {
       if (location.protocol !== "http:" && location.protocol !== "https:") return;
-      const baseMeta = {
-        lang: navigator.language || "",
-        tz: (Intl.DateTimeFormat().resolvedOptions().timeZone) || "",
-        screen: (window.screen ? screen.width + "x" + screen.height : ""),
-        referer: document.referrer || ""
-      };
-      try {
-        navigator.sendBeacon("/api/track", JSON.stringify(Object.assign({ type: "CLIENT_INFO", target: "/" }, baseMeta)));
-      } catch (_) {}
+
+      async function collectDeviceMeta() {
+        let model = "";
+        let platformVer = "";
+        let arch = "";
+        try {
+          if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+            const hints = await navigator.userAgentData.getHighEntropyValues(["model", "platformVersion", "architecture"]);
+            model = hints.model || "";
+            platformVer = hints.platformVersion || "";
+            arch = hints.architecture || "";
+          }
+        } catch (_) {}
+
+        let gpu = "";
+        try {
+          const c = document.createElement("canvas");
+          const gl = c.getContext("webgl") || c.getContext("experimental-webgl");
+          if (gl) {
+            const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+            if (dbg) gpu = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "";
+          }
+        } catch (_) {}
+
+        const meta = {
+          lang: navigator.language || "",
+          tz: (Intl.DateTimeFormat().resolvedOptions().timeZone) || "",
+          screen: (window.screen ? screen.width + "x" + screen.height + "@" + (window.devicePixelRatio || 1) + "x" : ""),
+          cores: navigator.hardwareConcurrency || "",
+          ramGb: navigator.deviceMemory || "",
+          touch: navigator.maxTouchPoints || 0,
+          model: model,
+          platformVer: platformVer,
+          arch: arch,
+          gpu: gpu.slice(0, 80),
+          referer: document.referrer || ""
+        };
+
+        const rawSig = [
+          navigator.userAgent || "",
+          meta.screen,
+          meta.tz,
+          meta.lang,
+          meta.cores,
+          meta.ramGb,
+          meta.touch,
+          meta.model,
+          meta.arch,
+          meta.gpu
+        ].join("|");
+
+        let deviceId = "";
+        try {
+          if (window.crypto && crypto.subtle) {
+            const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawSig));
+            deviceId = Array.from(new Uint8Array(buf)).slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+          }
+        } catch (_) {}
+        meta.deviceId = deviceId;
+        return meta;
+      }
+
+      const metaPromise = collectDeviceMeta();
+      metaPromise.then((meta) => {
+        try {
+          navigator.sendBeacon("/api/track", JSON.stringify(Object.assign({ type: "CLIENT_INFO", target: "/" }, meta)));
+        } catch (_) {}
+      });
+
       document.querySelectorAll('a[href^="downloads/"]').forEach((link) => {
         link.addEventListener("click", () => {
-          try {
-            navigator.sendBeacon("/api/track", JSON.stringify(Object.assign({ type: "CLICK_DOWNLOAD", target: link.getAttribute("href") }, baseMeta)));
-          } catch (_) {}
+          metaPromise.then((meta) => {
+            try {
+              navigator.sendBeacon("/api/track", JSON.stringify(Object.assign({ type: "CLICK_DOWNLOAD", target: link.getAttribute("href") }, meta)));
+            } catch (_) {}
+          });
         });
       });
     })();
