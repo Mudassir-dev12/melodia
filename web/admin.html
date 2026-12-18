@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Melodia Admin — Visitor &amp; Download Analytics</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --border: #e5e7eb;
+      --text: #111318;
+      --muted: #5b616e;
+      --accent: #d9385a;
+      --green: #059669;
+      --blue: #2563eb;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1240px; margin: 0 auto; padding: 24px; }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 1.15rem; font-weight: 700; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--bg); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { opacity: 0.92; background: var(--accent); }
+
+    .login-box {
+      max-width: 380px;
+      margin: 80px auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 28px;
+    }
+    .login-box h2 { font-size: 1.25rem; margin-bottom: 8px; }
+    .login-box p { font-size: 0.9rem; color: var(--muted); margin-bottom: 16px; }
+    .login-box input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+      font-size: 0.95rem;
+    }
+    .error { color: var(--accent); font-size: 0.86rem; margin-bottom: 10px; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 18px;
+    }
+    .stat-card span { font-size: 0.82rem; color: var(--muted); display: block; margin-bottom: 4px; }
+    .stat-card strong { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; }
+
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 18px;
+    }
+    .panel h3 { font-size: 0.98rem; margin-bottom: 12px; }
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.88rem;
+    }
+    .kv-row:last-child { border-bottom: none; }
+
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .table-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .table-head select, .table-head input {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th { background: var(--bg); color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .tag-dl { background: #dcfce7; color: var(--green); }
+    .tag-visit { background: #dbeafe; color: var(--blue); }
+    .tag-client { background: #f3f4f6; color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    @media (max-width: 960px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Melodia Analytics (/admin)</h1>
+    <div class="actions">
+      <a href="/" class="btn">Back to Site</a>
+      <button class="btn" onclick="loadStats()">Refresh</button>
+      <button class="btn" onclick="exportCsv()">Export CSV</button>
+      <button class="btn" onclick="clearLogs()">Clear Logs</button>
+    </div>
+  </header>
+
+  <div id="login-view" class="login-box" style="display:none;">
+    <h2>Admin Sign In</h2>
+    <p>Enter your <code>ADMIN_PASS</code> to view visitor IPs and APK downloads.</p>
+    <div id="login-err" class="error"></div>
+    <input id="pass-input" type="password" placeholder="Admin password" onkeydown="if(event.key==='Enter') login()" />
+    <button class="btn btn-primary" style="width:100%;" onclick="login()">Sign In</button>
+  </div>
+
+  <main id="dash-view" class="container" style="display:none;">
+    <section class="stats-grid">
+      <div class="stat-card"><span>Total Page Visits</span><strong id="s-visits">0</strong></div>
+      <div class="stat-card"><span>Unique IPs</span><strong id="s-unique">0</strong></div>
+      <div class="stat-card"><span>Total APK Downloads</span><strong id="s-downloads">0</strong></div>
+      <div class="stat-card"><span>Melodia Downloads</span><strong id="s-full">0</strong></div>
+      <div class="stat-card"><span>Melodia Lite Downloads</span><strong id="s-lite">0</strong></div>
+    </section>
+
+    <section class="split-grid">
+      <div class="panel">
+        <h3>Downloads by APK File</h3>
+        <div id="apk-breakdown"></div>
+      </div>
+      <div class="panel">
+        <h3>Visitors by OS / Platform</h3>
+        <div id="os-breakdown"></div>
+      </div>
+    </section>
+
+    <section class="table-wrap">
+      <div class="table-head">
+        <strong>Visitor &amp; Download Log</strong>
+        <div class="actions">
+          <select id="type-filter" onchange="renderTable()">
+            <option value="ALL">All Events</option>
+            <option value="DOWNLOAD">APK Downloads Only</option>
+            <option value="VISIT">Page Visits Only</option>
+            <option value="CLIENT_INFO">Client Details</option>
+          </select>
+          <input id="search-input" type="text" placeholder="Filter by IP, APK, OS..." oninput="renderTable()" />
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Event</th>
+            <th>Target</th>
+            <th>IP Address</th>
+            <th>OS / Device</th>
+            <th>Browser</th>
+            <th>Lang / TZ</th>
+            <th>Screen</th>
+            <th>Referrer</th>
+          </tr>
+        </thead>
+        <tbody id="events-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    let allEvents = [];
+
+    async function loadStats() {
+      const res = await fetch("/api/admin/stats");
+      if (res.status === 401) {
+        document.getElementById("login-view").style.display = "block";
+        document.getElementById("dash-view").style.display = "none";
+        return;
+      }
+      const data = await res.json();
+      document.getElementById("login-view").style.display = "none";
+      document.getElementById("dash-view").style.display = "block";
+
+      document.getElementById("s-visits").textContent = data.summary.totalVisits;
+      document.getElementById("s-unique").textContent = data.summary.uniqueVisitors;
+      document.getElementById("s-downloads").textContent = data.summary.totalDownloads;
+      document.getElementById("s-full").textContent = data.summary.fullDownloads;
+      document.getElementById("s-lite").textContent = data.summary.liteDownloads;
+
+      renderKv("apk-breakdown", data.apkCounts, "No downloads recorded yet");
+      renderKv("os-breakdown", data.osCounts, "No visits recorded yet");
+      allEvents = data.recentEvents || [];
+      renderTable();
+    }
+
+    function renderKv(elId, obj, emptyText) {
+      const el = document.getElementById(elId);
+      const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
+      if (!entries.length) {
+        el.innerHTML = `<div style="color:var(--muted);font-size:0.88rem;">${emptyText}</div>`;
+        return;
+      }
+      el.innerHTML = entries
+        .map(([k, v]) => `<div class="kv-row"><span class="mono">${esc(k)}</span><strong>${v}</strong></div>`)
+        .join("");
+    }
+
+    function renderTable() {
+      const typeFilter = document.getElementById("type-filter").value;
+      const q = document.getElementById("search-input").value.trim().toLowerCase();
+      const filtered = allEvents.filter((e) => {
+        if (typeFilter !== "ALL" && e.type !== typeFilter) return false;
+        if (!q) return true;
+        return JSON.stringify(e).toLowerCase().includes(q);
+      });
+      const tbody = document.getElementById("events-body");
+      tbody.innerHTML = filtered
+        .map((e) => {
+          const cls = e.type === "DOWNLOAD" ? "tag-dl" : e.type === "VISIT" ? "tag-visit" : "tag-client";
+          const time = (e.ts || "").replace("T", " ").slice(0, 19);
+          const langTz = [e.lang, e.tz].filter(Boolean).join(" / ");
+          return `<tr>
+            <td class="mono">${esc(time)}</td>
+            <td><span class="tag ${cls}">${esc(e.type)}</span></td>
+            <td class="mono">${esc(e.target || "")}</td>
+            <td class="mono">${esc(e.ip || "")}</td>
+            <td>${esc((e.os || "") + " (" + (e.device || "") + ")")}</td>
+            <td>${esc(e.browser || "")}</td>
+            <td>${esc(langTz)}</td>
+            <td class="mono">${esc(e.screen || "")}</td>
+            <td>${esc(e.referer || "-")}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    async function login() {
+      const password = document.getElementById("pass-input").value;
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (!res.ok) {
+        document.getElementById("login-err").textContent = "Wrong password";
+        return;
+      }
+      document.getElementById("login-err").textContent = "";
+      loadStats();
+    }
+
+    async function clearLogs() {
+      if (!confirm("Clear all analytics logs?")) return;
+      await fetch("/api/admin/clear", { method: "POST" });
+      loadStats();
+    }
+
+    function exportCsv() {
+      const headers = ["ts", "type", "target", "ip", "os", "device", "browser", "lang", "tz", "screen", "referer"];
+      const rows = [headers.join(",")].concat(
+        allEvents.map((e) => headers.map((h) => `"${String(e[h] || "").replace(/"/g, '""')}"`).join(","))
+      );
+      const blob = new Blob([rows.join("\n")], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "melodia-analytics.csv";
+      a.click();
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    loadStats();
+  </script>
+</body>
+</html>

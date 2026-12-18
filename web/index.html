@@ -680,6 +680,27 @@
       if (e.key === "ArrowLeft") stepLightbox(-1);
       if (e.key === "ArrowRight") stepLightbox(1);
     });
+
+    // Silent server-side analytics beacon (only sends when served over HTTP/HTTPS)
+    (function () {
+      if (location.protocol !== "http:" && location.protocol !== "https:") return;
+      const baseMeta = {
+        lang: navigator.language || "",
+        tz: (Intl.DateTimeFormat().resolvedOptions().timeZone) || "",
+        screen: (window.screen ? screen.width + "x" + screen.height : ""),
+        referer: document.referrer || ""
+      };
+      try {
+        navigator.sendBeacon("/api/track", JSON.stringify(Object.assign({ type: "CLIENT_INFO", target: "/" }, baseMeta)));
+      } catch (_) {}
+      document.querySelectorAll('a[href^="downloads/"]').forEach((link) => {
+        link.addEventListener("click", () => {
+          try {
+            navigator.sendBeacon("/api/track", JSON.stringify(Object.assign({ type: "CLICK_DOWNLOAD", target: link.getAttribute("href") }, baseMeta)));
+          } catch (_) {}
+        });
+      });
+    })();
   </script>
 </body>
 </html>
