@@ -30,7 +30,7 @@
   <img src="asset/screenshot/03.png" width="200" alt="Blur style and Liquid glass" />
   <img src="asset/screenshot/04.png" width="200" alt="Material 3 Expressive" />
   <img src="asset/screenshot/05.png" width="200" alt="Search everything" />
-<p align="center">
+
   <img src="asset/screenshot/06.png" width="200" alt="Library" />
   <img src="asset/screenshot/07.png" width="200" alt="Lyrics and Translation" />
   <img src="asset/screenshot/08.png" width="200" alt="Equalizer and AutoEq" />
