@@ -43,11 +43,22 @@ function getClientIp(req) {
 
 function parseUserAgent(ua = "") {
   let os = "Other";
+  let uaModel = "";
   if (/Android/i.test(ua)) {
     const m = ua.match(/Android\s([\d.]+)/i);
     os = m ? `Android ${m[1]}` : "Android";
-  } else if (/iPhone|iPad|iPod/i.test(ua)) {
+    const mm = ua.match(/Android\s[\d.]+;\s*([^;)]+?)(?:\sBuild\/|;|\))/i);
+    if (mm && mm[1] && mm[1].trim() !== "K") {
+      uaModel = mm[1].trim();
+    }
+  } else if (/iPhone/i.test(ua)) {
     os = "iOS";
+    uaModel = "iPhone";
+  } else if (/iPad/i.test(ua)) {
+    os = "iPadOS";
+    uaModel = "iPad";
+  } else if (/Windows NT 10\.0/i.test(ua)) {
+    os = "Windows 10/11";
   } else if (/Windows/i.test(ua)) {
     os = "Windows";
   } else if (/Mac OS X/i.test(ua)) {
@@ -59,13 +70,13 @@ function parseUserAgent(ua = "") {
   let browser = "Other";
   if (/Edg\//i.test(ua)) browser = "Edge";
   else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
-  else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
+  else if (/Chrome\//i.test(ua)) browser = "Chrome";
   else if (/Firefox\//i.test(ua)) browser = "Firefox";
-  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari";
+  else if (/Safari\//i.test(ua)) browser = "Safari";
   else if (/curl|wget|python|okhttp/i.test(ua)) browser = "CLI/Bot";
 
   const device = /Mobile|Android|iPhone/i.test(ua) ? "Mobile" : /iPad|Tablet/i.test(ua) ? "Tablet" : "Desktop";
-  return { os, browser, device };
+  return { os, browser, device, uaModel };
 }
 
 function appendEvent(entry) {
@@ -162,6 +173,7 @@ function serveApk(req, res, fileName) {
       target: safeName,
       edition: safeName.includes("-lite-") ? "Melodia Lite" : "Melodia",
       ip: getClientIp(req),
+      model: String(req.headers["sec-ch-ua-model"] || parsed.uaModel || "").replace(/"/g, "").slice(0, 64),
       ua,
       os: parsed.os,
       browser: parsed.browser,
@@ -212,6 +224,7 @@ const server = http.createServer(async (req, res) => {
       type: "VISIT",
       target: "/",
       ip: getClientIp(req),
+      model: String(req.headers["sec-ch-ua-model"] || parsed.uaModel || "").replace(/"/g, "").slice(0, 64),
       ua,
       os: parsed.os,
       browser: parsed.browser,
@@ -220,7 +233,10 @@ const server = http.createServer(async (req, res) => {
       referer: req.headers["referer"] || "",
     });
     const html = fs.readFileSync(path.join(WEB_DIR, "index.html"));
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Accept-CH": "Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Arch",
+    });
     res.end(html);
     return;
   }
@@ -247,7 +263,8 @@ const server = http.createServer(async (req, res) => {
       target: String(payload.target || "/").slice(0, 120),
       ip: getClientIp(req),
       deviceId: String(payload.deviceId || "").slice(0, 32),
-      model: String(payload.model || req.headers["sec-ch-ua-model"] || "").replace(/"/g, "").slice(0, 64),
+      model: String(payload.model || req.headers["sec-ch-ua-model"] || parsed.uaModel || "").replace(/"/g, "").slice(0, 64),
+      platformVer: String(payload.platformVer || req.headers["sec-ch-ua-platform-version"] || "").replace(/"/g, "").slice(0, 24),
       arch: String(payload.arch || "").slice(0, 24),
       cores: payload.cores ? String(payload.cores).slice(0, 8) : "",
       ramGb: payload.ramGb ? String(payload.ramGb).slice(0, 8) : "",

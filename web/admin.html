@@ -273,7 +273,14 @@
           const cls = e.type === "DOWNLOAD" ? "tag-dl" : e.type === "VISIT" ? "tag-visit" : "tag-client";
           const time = (e.ts || "").replace("T", " ").slice(0, 19);
           const langTz = [e.lang, e.tz].filter(Boolean).join(" / ");
-          const specs = [e.model, e.arch, e.cores ? e.cores + "c" : "", e.ramGb ? e.ramGb + "GB" : ""].filter(Boolean).join(" · ");
+          const specs = [
+            e.model,
+            e.platformVer ? "v" + e.platformVer : "",
+            e.arch,
+            e.cores ? e.cores + "c" : "",
+            e.ramGb ? e.ramGb + "GB" : "",
+            e.gpu,
+          ].filter(Boolean).join(" · ");
           return `<tr>
             <td class="mono">${esc(time)}</td>
             <td><span class="tag ${cls}">${esc(e.type)}</span></td>
