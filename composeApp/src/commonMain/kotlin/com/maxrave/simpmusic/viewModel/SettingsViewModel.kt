@@ -109,6 +109,9 @@ import kotlin.time.Clock
 /** DataStore key of the "Scroll long text" setting, read by [SharedViewModel.getTitleMarquee] too. */
 const val TITLE_MARQUEE_KEY = "title_marquee"
 
+/** DataStore key of the "Low-End / Performance Mode" setting, read by [SharedViewModel.getReduceAnimations] too. */
+const val REDUCE_ANIMATIONS_KEY = "reduce_animations"
+
 /** DataStore key of the "Liquid glass look" slider (0 Clear … 1 Tinted), read by [SharedViewModel.getLiquidGlassTint] too. */
 const val LIQUID_GLASS_TINT_KEY = "liquid_glass_tint"
 
@@ -402,6 +405,9 @@ class SettingsViewModel(
     private val _titleMarquee = MutableStateFlow(true)
     val titleMarquee: StateFlow<Boolean> = _titleMarquee
 
+    private val _reduceAnimations = MutableStateFlow(false)
+    val reduceAnimations: StateFlow<Boolean> = _reduceAnimations
+
     private val _liquidGlassTint = MutableStateFlow(LiquidGlassLook.DEFAULT)
     val liquidGlassTint: StateFlow<Float> = _liquidGlassTint
 
@@ -580,6 +586,9 @@ class SettingsViewModel(
         getEnableLiquidGlass()
         viewModelScope.launch {
             dataStoreManager.getString(TITLE_MARQUEE_KEY).collect { _titleMarquee.value = it != DataStoreManager.FALSE }
+        }
+        viewModelScope.launch {
+            dataStoreManager.getString(REDUCE_ANIMATIONS_KEY).collect { _reduceAnimations.value = it == DataStoreManager.TRUE }
         }
         viewModelScope.launch {
             dataStoreManager.getString(LIQUID_GLASS_TINT_KEY).collect { _liquidGlassTint.value = it.toLiquidGlassTint() }
@@ -1021,6 +1030,17 @@ class SettingsViewModel(
     fun setTitleMarquee(enabled: Boolean) {
         viewModelScope.launch {
             dataStoreManager.putString(TITLE_MARQUEE_KEY, if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE)
+        }
+    }
+
+    fun setReduceAnimations(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(REDUCE_ANIMATIONS_KEY, if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE)
+            if (enabled) {
+                dataStoreManager.setEnableLiquidGlass(false)
+                dataStoreManager.putString(TITLE_MARQUEE_KEY, DataStoreManager.FALSE)
+                getEnableLiquidGlass()
+            }
         }
     }
 

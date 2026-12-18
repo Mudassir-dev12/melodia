@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -74,6 +76,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -115,9 +119,6 @@ import com.maxrave.domain.repository.ImportProgress
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
-import com.maxrave.simpmusic.expect.AppIconStyle
-import com.maxrave.simpmusic.expect.currentAppIcon
-import com.maxrave.simpmusic.expect.setAppIcon
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.LibrarySyncDialog
 import com.maxrave.simpmusic.expect.ui.LoginSyncDialog
@@ -136,12 +137,15 @@ import com.maxrave.simpmusic.extension.displayString
 import com.maxrave.simpmusic.extension.isTwoLetterCode
 import com.maxrave.simpmusic.extension.isValidProxyHost
 import com.maxrave.simpmusic.extension.titleMarquee
+import com.maxrave.simpmusic.feed.LocalFeedEngine
+import com.maxrave.simpmusic.feed.LocalFeedPreferences
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.ActionButton
 import com.maxrave.simpmusic.ui.component.AmbientThemeGlow
 import com.maxrave.simpmusic.ui.component.BlockedContentSheet
 import com.maxrave.simpmusic.ui.component.CenterLoadingBox
 import com.maxrave.simpmusic.ui.component.EndOfPage
+import com.maxrave.simpmusic.ui.component.FeedPreferencesDialog
 import com.maxrave.simpmusic.ui.component.LoadingDialog
 import com.maxrave.simpmusic.ui.component.LocalSettingSearch
 import com.maxrave.simpmusic.ui.component.LyricsSourcesSheet
@@ -165,6 +169,8 @@ import com.maxrave.simpmusic.ui.icon.Error
 import com.maxrave.simpmusic.ui.icon.PeopleAlt
 import com.maxrave.simpmusic.ui.icon.PlaylistAdd
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.Visibility
+import com.maxrave.simpmusic.ui.icon.VisibilityOff
 import com.maxrave.simpmusic.ui.navigation.destination.home.AppLogDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.CreditDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.DiscordLoginDestination
@@ -198,6 +204,8 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.format
 import kotlinx.datetime.format.FormatStringsInDatetimeFormats
 import kotlinx.datetime.format.byUnicodePattern
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -205,18 +213,6 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
-import simpmusic.composeapp.generated.resources.app_icon_close_warning
-import simpmusic.composeapp.generated.resources.app_icon_liquid_glass
-import simpmusic.composeapp.generated.resources.app_icon_minimalism_dark
-import simpmusic.composeapp.generated.resources.app_icon_minimalism_light
-import simpmusic.composeapp.generated.resources.app_icon_old_school
-import simpmusic.composeapp.generated.resources.app_icon_option_liquid_glass
-import simpmusic.composeapp.generated.resources.app_icon_option_minimalism_dark
-import simpmusic.composeapp.generated.resources.app_icon_option_minimalism_light
-import simpmusic.composeapp.generated.resources.app_icon_option_old_school
-import simpmusic.composeapp.generated.resources.app_icon_option_pixel
-import simpmusic.composeapp.generated.resources.app_icon_pixel
-import simpmusic.composeapp.generated.resources.app_icon_title
 import simpmusic.composeapp.generated.resources.audio_crossfeed
 import simpmusic.composeapp.generated.resources.audio_crossfeed_description
 import simpmusic.composeapp.generated.resources.audio_distortion
@@ -755,6 +751,7 @@ fun SettingScreen(
     val liquidGlassTint by viewModel.liquidGlassTint.collectAsStateWithLifecycle()
     val scrollLongText by viewModel.titleMarquee.collectAsStateWithLifecycle()
     val useSystemFont by viewModel.systemFont.collectAsStateWithLifecycle()
+    val reduceAnimations by viewModel.reduceAnimations.collectAsStateWithLifecycle()
     val textSize by viewModel.textSize.collectAsStateWithLifecycle()
     val animatedLyricsBackground by viewModel.animatedLyricsBackground.collectAsStateWithLifecycle()
     val lyricsBackgroundPulse by viewModel.lyricsBackgroundPulse.collectAsStateWithLifecycle()
@@ -822,6 +819,9 @@ fun SettingScreen(
         mutableStateOf(false)
     }
     var showCloudSyncDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var showFeedPreferencesDialog by rememberSaveable {
         mutableStateOf(false)
     }
     var showChangeEmailDialog by rememberSaveable {
@@ -972,9 +972,9 @@ fun SettingScreen(
                                 },
                             subtitle =
                                 if (vpsSyncState.isSignedIn) {
-                                    "Server: ${vpsSyncState.serverUrl.ifBlank { "Not set" }}"
+                                    "Synced with Melodia Cloud"
                                 } else {
-                                    "Optional: back up playlists, song trims, and linked accounts to your VPS"
+                                    "Optional: back up playlists, song trims, and linked accounts"
                                 },
                             onClick = { showCloudSyncDialog = true },
                         )
@@ -1015,6 +1015,21 @@ fun SettingScreen(
                         }
                     }
                     SettingGroup(title = stringResource(Res.string.user_interface)) {
+                        val savedFeedPrefs =
+                            remember(showFeedPreferencesDialog) {
+                                sharedViewModel.getString(LocalFeedEngine.FEED_PREFS_KEY)?.let { raw ->
+                                    runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<LocalFeedPreferences>(raw) }.getOrNull()
+                                }
+                            }
+                        SettingItem(
+                            title = "Personalize Home Feed",
+                            subtitle =
+                                savedFeedPrefs
+                                    ?.takeUnless { it.isEmpty() }
+                                    ?.let { (it.customQueries + it.selectedGenres + it.selectedMoods).take(3).joinToString(" · ") }
+                                    ?: "Choose genres, moods, and artists stored locally on device",
+                            onClick = { showFeedPreferencesDialog = true },
+                        )
                         val themeModeLabels =
                             listOf(
                                 DataStoreManager.THEME_MODE_SYSTEM to stringResource(Res.string.theme_mode_system),
@@ -1082,59 +1097,6 @@ fun SettingScreen(
                                 )
                             },
                         )
-                        // Android only: the launcher entry is an activity-alias the app switches, and
-                        // Desktop keeps its packaged icon, so there currentAppIcon() is null and the row is gone.
-                        val appIcon = remember { currentAppIcon() }
-                        appIcon?.let { current ->
-                            val appIconOptions =
-                                listOf(
-                                    Triple(AppIconStyle.LIQUID_GLASS, stringResource(Res.string.app_icon_liquid_glass), Res.drawable.app_icon_option_liquid_glass),
-                                    Triple(AppIconStyle.OLD_SCHOOL, stringResource(Res.string.app_icon_old_school), Res.drawable.app_icon_option_old_school),
-                                    Triple(AppIconStyle.MINIMALISM_LIGHT, stringResource(Res.string.app_icon_minimalism_light), Res.drawable.app_icon_option_minimalism_light),
-                                    Triple(AppIconStyle.MINIMALISM_DARK, stringResource(Res.string.app_icon_minimalism_dark), Res.drawable.app_icon_option_minimalism_dark),
-                                    Triple(AppIconStyle.PIXEL, stringResource(Res.string.app_icon_pixel), Res.drawable.app_icon_option_pixel),
-                                )
-                            SettingItem(
-                                title = stringResource(Res.string.app_icon_title),
-                                subtitle = appIconOptions.firstOrNull { it.first == current }?.second ?: "",
-                                onClick = {
-                                    viewModel.setAlertData(
-                                        SettingAlertState(
-                                            title = runBlocking { getString(Res.string.app_icon_title) },
-                                            selectOne =
-                                                SettingAlertState.SelectData(
-                                                    listSelect = appIconOptions.map { (it.first == current) to it.second },
-                                                    icons = appIconOptions.map { it.third },
-                                                ),
-                                            confirm =
-                                                runBlocking { getString(Res.string.change) } to { state ->
-                                                    val selected = state.selectOne?.getSelected()
-                                                    appIconOptions.firstOrNull { it.second == selected }?.first?.let { style ->
-                                                        if (style != current) {
-                                                            // iOS switches the icon in place and shows its own notice: nothing closes.
-                                                            if (getPlatform() == Platform.iOS) setAppIcon(style) else
-                                                            // The switch closes the app, so ask first, as a language change does.
-                                                            viewModel.setBasicAlertData(
-                                                                SettingBasicAlertState(
-                                                                    title = runBlocking { getString(Res.string.warning) },
-                                                                    message = runBlocking { getString(Res.string.app_icon_close_warning) },
-                                                                    confirm =
-                                                                        runBlocking { getString(Res.string.change) } to {
-                                                                            viewModel.setBasicAlertData(null)
-                                                                            setAppIcon(style)
-                                                                        },
-                                                                    dismiss = runBlocking { getString(Res.string.cancel) },
-                                                                ),
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                            dismiss = runBlocking { getString(Res.string.cancel) },
-                                        ),
-                                    )
-                                },
-                            )
-                        }
                         // Hidden outright below Android 12 rather than offered with one option: the Apple
                         // Music treatment IS the blur, and Modifier.blur is a documented no-op there, so
                         // the choice would be between Classic and a broken-looking Classic.
@@ -1319,6 +1281,12 @@ fun SettingScreen(
                             )
                         }
                         SettingItem(
+                            title = "Low-End / Performance Mode",
+                            subtitle = "Disable animations, shimmer loading, and glassmorphism for smoother performance",
+                            smallSubtitle = true,
+                            switch = (reduceAnimations to { viewModel.setReduceAnimations(it) }),
+                        )
+                        SettingItem(
                             title = stringResource(Res.string.enable_liquid_glass_effect),
                             subtitle = stringResource(Res.string.enable_liquid_glass_effect_description),
                             smallSubtitle = true,
@@ -1383,14 +1351,6 @@ fun SettingScreen(
             }
             item(key = "content") {
                 SettingGroup(title = stringResource(Res.string.content)) {
-                    SettingItem(
-                        title = stringResource(Res.string.youtube_account),
-                        subtitle = stringResource(Res.string.manage_your_youtube_accounts),
-                        onClick = {
-                            viewModel.getAllGoogleAccount()
-                            showYouTubeAccountDialog = true
-                        },
-                    )
                     SettingItem(
                         title = stringResource(Res.string.language),
                         subtitle = SUPPORTED_LANGUAGE.getLanguageFromCode(language ?: "en-US"),
@@ -3057,21 +3017,8 @@ fun SettingScreen(
                 SettingGroup(
                     title = stringResource(Res.string.backup),
                     footer = {
-                        val beforeUrl = stringResource(Res.string.import_data_intro).substringBefore("https://www.simpmusic.org/tools")
-                        val afterUrl = stringResource(Res.string.import_data_intro).substringAfter("https://www.simpmusic.org/tools")
                         Text(
-                            buildAnnotatedString {
-                                append(beforeUrl)
-                                withLink(
-                                    LinkAnnotation.Url(
-                                        "https://www.simpmusic.org/tools",
-                                        TextLinkStyles(style = SpanStyle(color = MaterialTheme.colorScheme.primary)),
-                                    ),
-                                ) {
-                                    append("https://www.simpmusic.org/tools")
-                                }
-                                append(afterUrl)
-                            },
+                            text = stringResource(Res.string.import_data_intro),
                             style = typo().bodySmall,
                         )
                     },
@@ -3242,7 +3189,7 @@ fun SettingScreen(
                             if (updateChannel == DataStoreManager.FDROID) {
                                 "F-Droid"
                             } else {
-                                "SimpMusic GitHub Release"
+                                "Melodia GitHub Release"
                             },
                         onClick = {
                             viewModel.setAlertData(
@@ -3253,7 +3200,7 @@ fun SettingScreen(
                                             listSelect =
                                                 listOf(
                                                     (updateChannel == DataStoreManager.FDROID) to "F-Droid",
-                                                    (updateChannel == DataStoreManager.GITHUB) to "SimpMusic GitHub Release",
+                                                    (updateChannel == DataStoreManager.GITHUB) to "Melodia GitHub Release",
                                                 ),
                                         ),
                                     confirm =
@@ -3261,7 +3208,7 @@ fun SettingScreen(
                                             viewModel.setUpdateChannel(
                                                 when (state.selectOne?.getSelected()) {
                                                     "F-Droid" -> DataStoreManager.FDROID
-                                                    "SimpMusic GitHub Release" -> DataStoreManager.GITHUB
+                                                    "Melodia GitHub Release" -> DataStoreManager.GITHUB
                                                     else -> DataStoreManager.GITHUB
                                                 },
                                             )
@@ -3281,23 +3228,6 @@ fun SettingScreen(
                     SettingItem(
                         title = stringResource(Res.string.author),
                         subtitle = stringResource(Res.string.maxrave_dev),
-                        onClick = {
-                            uriHandler.openUri("https://github.com/maxrave-dev")
-                        },
-                    )
-                    SettingItem(
-                        title = stringResource(Res.string.follow_me_on_x),
-                        subtitle = "@maxrave_dev",
-                        onClick = {
-                            uriHandler.openUri("https://x.com/maxrave_dev")
-                        },
-                    )
-                    SettingItem(
-                        title = stringResource(Res.string.developer_blog),
-                        subtitle = stringResource(Res.string.developer_blog_tagline),
-                        onClick = {
-                            uriHandler.openUri("https://www.simpmusic.org/blogs")
-                        },
                     )
                     if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
                         SettingItem(
@@ -3306,13 +3236,6 @@ fun SettingScreen(
                             switch = (blogNotificationEnabled to { viewModel.setBlogNotificationEnabled(it) }),
                         )
                     }
-                    SettingItem(
-                        title = stringResource(Res.string.buy_me_a_coffee),
-                        subtitle = stringResource(Res.string.donation),
-                        onClick = {
-                            uriHandler.openUri("https://github.com/sponsors/maxrave-dev")
-                        },
-                    )
                     SettingItem(
                         title = stringResource(Res.string.third_party_libraries),
                         subtitle = stringResource(Res.string.description_and_licenses),
@@ -3502,13 +3425,12 @@ fun SettingScreen(
         LibrarySyncDialog(onDismiss = { showLibrarySyncDialog = false })
     }
     if (showCloudSyncDialog) {
-        var serverUrlInput by remember(vpsSyncState.serverUrl) {
-            mutableStateOf(vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" })
-        }
+        val defaultServerUrl = vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" }
         var emailInput by remember(vpsSyncState.userEmail) {
             mutableStateOf(vpsSyncState.userEmail)
         }
         var passwordInput by remember { mutableStateOf("") }
+        var passwordVisible by remember { mutableStateOf(false) }
         var resetCodeInput by remember { mutableStateOf("") }
         var isRegisterMode by remember { mutableStateOf(false) }
         var isForgotMode by remember { mutableStateOf(false) }
@@ -3531,25 +3453,22 @@ fun SettingScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (vpsSyncState.isSignedIn) {
                         Text("Signed in as ${vpsSyncState.userEmail}")
-                        Text(
-                            text = "Server: ${vpsSyncState.serverUrl}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
                         vpsSyncState.lastError?.let { err ->
+                            val friendlyErr =
+                                if (err.contains("not verified", ignoreCase = true) ||
+                                    err.contains("certificate", ignoreCase = true)
+                                ) {
+                                    "Cloud server SSL certificate is not configured yet."
+                                } else {
+                                    err
+                                }
                             Text(
-                                text = err,
+                                text = friendlyErr,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     } else if (isForgotMode) {
-                        TextField(
-                            value = serverUrlInput,
-                            onValueChange = { serverUrlInput = it },
-                            label = { Text("VPS Server URL") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                         TextField(
                             value = emailInput,
                             onValueChange = { emailInput = it },
@@ -3559,7 +3478,7 @@ fun SettingScreen(
                         )
                         TextButton(
                             onClick = {
-                                viewModel.vpsForgotPassword(serverUrlInput, emailInput) { res ->
+                                viewModel.vpsForgotPassword(defaultServerUrl, emailInput) { res ->
                                     statusMessage = res.getOrElse { it.message ?: "Failed to request code" }
                                 }
                             },
@@ -3578,6 +3497,16 @@ fun SettingScreen(
                             onValueChange = { passwordInput = it },
                             label = { Text("New Password (min 8 chars)") },
                             singleLine = true,
+                            visualTransformation =
+                                if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         statusMessage?.let { msg ->
@@ -3587,13 +3516,6 @@ fun SettingScreen(
                             Text("Back to Sign In")
                         }
                     } else {
-                        TextField(
-                            value = serverUrlInput,
-                            onValueChange = { serverUrlInput = it },
-                            label = { Text("VPS Server URL") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                         TextField(
                             value = emailInput,
                             onValueChange = { emailInput = it },
@@ -3606,11 +3528,29 @@ fun SettingScreen(
                             onValueChange = { passwordInput = it },
                             label = { Text("Password (min 8 chars)") },
                             singleLine = true,
+                            visualTransformation =
+                                if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         vpsSyncState.lastError?.let { err ->
+                            val friendlyErr =
+                                if (err.contains("not verified", ignoreCase = true) ||
+                                    err.contains("certificate", ignoreCase = true)
+                                ) {
+                                    "Cloud server SSL certificate is not configured yet."
+                                } else {
+                                    err
+                                }
                             Text(
-                                text = err,
+                                text = friendlyErr,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -3634,19 +3574,29 @@ fun SettingScreen(
             },
             confirmButton = {
                 if (vpsSyncState.isSignedIn) {
-                    TextButton(
+                    Button(
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF01238),
+                                contentColor = Color.White,
+                            ),
                         onClick = {
                             viewModel.vpsSyncNow()
                             showCloudSyncDialog = false
                         },
                     ) {
-                        Text("Sync Now")
+                        Text("Sync Now", color = Color.White)
                     }
                 } else if (isForgotMode) {
-                    TextButton(
+                    Button(
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF01238),
+                                contentColor = Color.White,
+                            ),
                         onClick = {
                             viewModel.vpsResetPassword(
-                                serverUrl = serverUrlInput,
+                                serverUrl = defaultServerUrl,
                                 email = emailInput,
                                 code = resetCodeInput,
                                 newPassword = passwordInput,
@@ -3660,21 +3610,34 @@ fun SettingScreen(
                             }
                         },
                     ) {
-                        Text("Reset Password")
+                        Text("Reset Password", color = Color.White)
                     }
                 } else {
-                    TextButton(
+                    Button(
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF01238),
+                                contentColor = Color.White,
+                            ),
                         onClick = {
                             viewModel.vpsAuthenticate(
-                                serverUrl = serverUrlInput,
+                                serverUrl = defaultServerUrl,
                                 email = emailInput,
                                 password = passwordInput,
                                 isRegister = isRegisterMode,
-                                onSuccess = { showCloudSyncDialog = false },
+                                onSuccess = {
+                                    showCloudSyncDialog = false
+                                    if (sharedViewModel.getString(LocalFeedEngine.FEED_ONBOARDING_DONE_KEY) != "true") {
+                                        showFeedPreferencesDialog = true
+                                    }
+                                },
                             )
                         },
                     ) {
-                        Text(if (isRegisterMode) "Register" else "Sign In")
+                        Text(
+                            text = if (isRegisterMode) "Register" else "Sign In",
+                            color = Color.White,
+                        )
                     }
                 }
             },
@@ -3697,8 +3660,31 @@ fun SettingScreen(
             },
         )
     }
+
+    if (showFeedPreferencesDialog) {
+        val currentPrefs =
+            remember {
+                sharedViewModel.getString(LocalFeedEngine.FEED_PREFS_KEY)?.let { raw ->
+                    runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<LocalFeedPreferences>(raw) }.getOrNull()
+                }
+            }
+        FeedPreferencesDialog(
+            initialPreferences = currentPrefs,
+            onSave = { prefs ->
+                val encoded = Json { encodeDefaults = true }.encodeToString(prefs)
+                sharedViewModel.putString(LocalFeedEngine.FEED_PREFS_KEY, encoded)
+                sharedViewModel.putString(LocalFeedEngine.FEED_ONBOARDING_DONE_KEY, "true")
+                showFeedPreferencesDialog = false
+            },
+            onSkip = {
+                sharedViewModel.putString(LocalFeedEngine.FEED_ONBOARDING_DONE_KEY, "true")
+                showFeedPreferencesDialog = false
+            },
+        )
+    }
     if (showChangeEmailDialog) {
         var currentPassword by remember { mutableStateOf("") }
+        var currentPasswordVisible by remember { mutableStateOf(false) }
         var newEmail by remember { mutableStateOf("") }
         var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -3719,6 +3705,16 @@ fun SettingScreen(
                         onValueChange = { currentPassword = it },
                         label = { Text("Current Password") },
                         singleLine = true,
+                        visualTransformation =
+                            if (currentPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { currentPasswordVisible = !currentPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (currentPasswordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (currentPasswordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     errorMsg?.let {
@@ -3727,7 +3723,12 @@ fun SettingScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         viewModel.vpsChangeEmail(currentPassword, newEmail) { res ->
                             res.onSuccess { showChangeEmailDialog = false }
@@ -3735,7 +3736,7 @@ fun SettingScreen(
                         }
                     },
                 ) {
-                    Text("Save")
+                    Text("Save", color = Color.White)
                 }
             },
             dismissButton = {
@@ -3747,7 +3748,9 @@ fun SettingScreen(
     }
     if (showChangePasswordDialog) {
         var currentPassword by remember { mutableStateOf("") }
+        var currentPasswordVisible by remember { mutableStateOf(false) }
         var newPassword by remember { mutableStateOf("") }
+        var newPasswordVisible by remember { mutableStateOf(false) }
         var errorMsg by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
@@ -3760,6 +3763,16 @@ fun SettingScreen(
                         onValueChange = { currentPassword = it },
                         label = { Text("Current Password") },
                         singleLine = true,
+                        visualTransformation =
+                            if (currentPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { currentPasswordVisible = !currentPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (currentPasswordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (currentPasswordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     TextField(
@@ -3767,6 +3780,16 @@ fun SettingScreen(
                         onValueChange = { newPassword = it },
                         label = { Text("New Password (min 8 chars)") },
                         singleLine = true,
+                        visualTransformation =
+                            if (newPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { newPasswordVisible = !newPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (newPasswordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (newPasswordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     errorMsg?.let {
@@ -3775,7 +3798,12 @@ fun SettingScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         viewModel.vpsChangePassword(currentPassword, newPassword) { res ->
                             res.onSuccess { showChangePasswordDialog = false }
@@ -3783,7 +3811,7 @@ fun SettingScreen(
                         }
                     },
                 ) {
-                    Text("Save")
+                    Text("Save", color = Color.White)
                 }
             },
             dismissButton = {

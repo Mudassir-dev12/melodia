@@ -2,6 +2,8 @@ package com.maxrave.simpmusic
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.database.CursorWindow
 import android.os.Build
 import android.util.Log
@@ -14,6 +16,7 @@ import coil3.SingletonImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.preferEndFirstIntrinsicSize
 import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
@@ -47,6 +50,7 @@ import org.simpmusic.discord.configDiscord
 import org.simpmusic.lastfm.configLastfm
 import java.io.File
 import java.lang.reflect.Field
+import com.maxrave.simpmusic.utils.SmallerArtwork
 import com.maxrave.simpmusic.utils.SmallerArtworkInterceptor
 
 class SimpMusicApplication :
@@ -62,7 +66,12 @@ class SimpMusicApplication :
         super.onCreate()
         // First, so the rest of startup reaches the App log too (Settings → Developer option).
         Logger.enableFileLogging(File(filesDir, "logs").path)
-        configCrashlytics(this, BuildKonfig.sentryDsn, isDevBuild = BuildConfig.DEBUG)
+        if (!BuildConfig.IS_LITE) {
+            configCrashlytics(this, BuildKonfig.sentryDsn, isDevBuild = BuildConfig.DEBUG)
+        }
+        if (BuildConfig.IS_LITE) {
+            SmallerArtwork.enabled = true
+        }
         configLastfm(BuildKonfig.lastfmApiKey, BuildKonfig.lastfmSecret)
         // Before Koin: DiscordRepository is created at start and reads which login this build uses.
         configDiscord(BuildKonfig.discordClientId)
@@ -75,6 +84,7 @@ class SimpMusicApplication :
                     versionName = BuildConfig.VERSION_NAME,
                     platform = "Android ${Build.VERSION.RELEASE}",
                     isDevBuild = BuildConfig.DEBUG,
+                    isLiteBuild = BuildConfig.IS_LITE,
                 ),
             )
             loadKoinModules(viewModelModule)
@@ -116,11 +126,21 @@ class SimpMusicApplication :
         @SuppressLint("DiscouragedPrivateApi")
         val field: Field = CursorWindow::class.java.getDeclaredField("sCursorWindowSize")
         field.isAccessible = true
-        val expectSize = 100 * 1024 * 1024
+        val expectSize = if (BuildConfig.IS_LITE) 16 * 1024 * 1024 else 100 * 1024 * 1024
         field.set(null, expectSize)
 
         AppContext.apply {
             set(applicationContext)
+        }
+
+        // Ensure the primary launcher alias is enabled for installs that previously picked an alternate icon.
+        val launcherAlias = ComponentName(this, "com.maxrave.simpmusic.AppIconLiquidGlass")
+        if (packageManager.getComponentEnabledSetting(launcherAlias) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+            packageManager.setComponentEnabledSetting(
+                launcherAlias,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP,
+            )
         }
     }
 
@@ -148,13 +168,18 @@ class SimpMusicApplication :
                     )
                 }.diskCachePolicy(CachePolicy.ENABLED)
                 .networkCachePolicy(CachePolicy.ENABLED)
-                .diskCache(
+                .memoryCache {
+                    MemoryCache
+                        .Builder()
+                        .maxSizePercent(context, if (BuildConfig.IS_LITE) 0.10 else 0.25)
+                        .build()
+                }.diskCache(
                     DiskCache
                         .Builder()
                         .directory(FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "image_cache")
-                        .maxSizeBytes(512L * 1024 * 1024)
+                        .maxSizeBytes(if (BuildConfig.IS_LITE) 64L * 1024 * 1024 else 512L * 1024 * 1024)
                         .build(),
-                ).crossfade(true)
+                ).crossfade(!BuildConfig.IS_LITE)
                 // CrossfadePainter otherwise sizes itself as max(placeholder, image) once and keeps it,
                 // so a square holder over a wide banner leaves the banner zoomed after the fade.
                 .preferEndFirstIntrinsicSize(true)

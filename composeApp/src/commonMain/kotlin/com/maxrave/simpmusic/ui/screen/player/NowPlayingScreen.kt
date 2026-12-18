@@ -87,6 +87,7 @@ import com.maxrave.simpmusic.ui.component.YouTubeDislikeState
 import com.maxrave.simpmusic.ui.icon.KeyboardArrowDown
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestination
+import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.login.LoginDestination
 import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestination
@@ -910,7 +911,7 @@ fun NowPlayingScreenContent(
                 onLogIn = {
                     showCommentsSheet = false
                     onDismiss()
-                    navController.navigate(LoginDestination)
+                    navController.navigate(SettingsDestination)
                 },
                 onDismiss = { showCommentsSheet = false },
                 initialDraft = commentDraft,

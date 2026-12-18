@@ -365,6 +365,7 @@ fun HomeContentCard(
                     onDismiss = { showMenu = false },
                     playlistId = playlistId,
                     playlistName = temp.title,
+                    allowSaveOnlinePlaylist = true,
                     // The id the card opens, which is also the id the playlist page saves under.
                     saveAs =
                         PlaylistEntity(

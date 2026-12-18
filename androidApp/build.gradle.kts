@@ -108,6 +108,20 @@ android {
             versionNameSuffix = "-dev"
         }
     }
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            isDefault = true
+            buildConfigField("Boolean", "IS_LITE", "false")
+        }
+        create("lite") {
+            dimension = "edition"
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-lite"
+            buildConfigField("Boolean", "IS_LITE", "true")
+        }
+    }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_21
@@ -194,7 +208,7 @@ dependencies {
 sentry {
     org.set("simpmusic")
     projectName.set("android")
-    ignoredFlavors.set(setOf("foss"))
+    ignoredFlavors.set(setOf("foss", "lite"))
     ignoredBuildTypes.set(setOf("debug"))
     autoInstallation.enabled = false
     if (isFullBuild) {

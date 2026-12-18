@@ -11,10 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.maxrave.common.AppIdentity
 import com.maxrave.domain.extension.now
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.utils.VersionManager
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.app_name
 import simpmusic.composeapp.generated.resources.version_format
@@ -29,12 +31,14 @@ fun EndOfPage(withoutCredit: Boolean = false) {
         contentAlignment = Alignment.TopCenter,
     ) {
         if (!withoutCredit) {
+            val appIdentity: AppIdentity = koinInject()
+            val editionSuffix = if (appIdentity.isLiteBuild) " Lite" else ""
             Text(
-                "@${now().year} " + stringResource(Res.string.app_name) + " " +
+                "©${now().year} " + stringResource(Res.string.app_name) + editionSuffix + " " +
                     stringResource(
                         Res.string.version_format,
                         VersionManager.getVersionName(),
-                    ) + "\nmaxrave-dev",
+                    ),
                 style = typo().bodySmall,
                 textAlign = TextAlign.Center,
                 modifier =

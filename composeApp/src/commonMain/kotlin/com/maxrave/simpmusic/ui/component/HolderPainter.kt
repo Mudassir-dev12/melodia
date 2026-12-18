@@ -18,11 +18,11 @@ import simpmusic.composeapp.generated.resources.holder_light
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The note's box inside the square holder art, measured from holder.png: centred, 51.2% wide, 65.7% tall. */
-private const val NOTE_WIDTH = 0.512f
-private const val NOTE_HEIGHT = 0.657f
+/** The Melodia mark's box inside the square holder art, measured from holder.png: centred, 54.3% wide, 48.9% tall. */
+private const val LOGO_WIDTH = 0.543f
+private const val LOGO_HEIGHT = 0.489f
 
-/** Least room between the note and any edge, as a share of the frame's shorter side (owner's pick, 2026-10-20). */
+/** Least room between the mark and any edge, as a share of the frame's shorter side (owner's pick, 2026-10-20). */
 private const val MIN_PADDING = 0.30f
 
 /**
@@ -35,7 +35,7 @@ private const val MIN_PADDING = 0.30f
  *
  * It reports no size of its own, so it is drawn across the whole frame, whatever its shape: a square
  * row, a 16:9 video, a 2.4:1 artist banner on Desktop, a portrait tile. The holder's background fills
- * the frame and the note sits in its centre, as tall as the frame's height allows while keeping
+ * the frame and the mark sits in its centre, as tall as the frame's height allows while keeping
  * [MIN_PADDING] from every edge. A frame that takes its size from the image (`heightIn`,
  * `wrapContentWidth`) would collapse around a size-less placeholder; pass [square] there to keep a
  * square box while the image loads.
@@ -60,12 +60,12 @@ private class HolderPainter(
     override fun DrawScope.onDraw() {
         drawRect(background)
         val padding = MIN_PADDING * min(size.width, size.height)
-        // The art is as tall as the frame, unless that brings the note closer than the padding to an edge.
+        // The art is as tall as the frame, unless that brings the mark closer than the padding to an edge.
         val side =
             minOf(
                 size.height,
-                (size.width - 2 * padding) / NOTE_WIDTH,
-                (size.height - 2 * padding) / NOTE_HEIGHT,
+                (size.width - 2 * padding) / LOGO_WIDTH,
+                (size.height - 2 * padding) / LOGO_HEIGHT,
             )
         val sidePx = side.roundToInt()
         if (sidePx <= 0) return

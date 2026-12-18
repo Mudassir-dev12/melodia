@@ -52,7 +52,7 @@ fun SimpMusicChartButton(
 
             // Text
             Text(
-                text = "Introducing SimpMusic Chart",
+                text = "Introducing Melodia Chart",
                 fontSize = scaledSp(13),
                 color = labelColor,
                 fontWeight = FontWeight.Normal

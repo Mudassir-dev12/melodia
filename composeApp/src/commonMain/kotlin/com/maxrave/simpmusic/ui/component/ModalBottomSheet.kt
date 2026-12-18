@@ -2309,6 +2309,8 @@ fun ActionButton(
 fun CheckBoxActionButton(
     defaultChecked: Boolean,
     isHeartIcon: Boolean,
+    uncheckedLabel: String? = null,
+    checkedLabel: String? = null,
     onChangeListener: (checked: Boolean) -> Unit,
 ) {
     var stateChecked by remember { mutableStateOf(defaultChecked) }
@@ -2344,9 +2346,9 @@ fun CheckBoxActionButton(
             Text(
                 text =
                     if (stateChecked) {
-                        stringResource(Res.string.liked)
+                        checkedLabel ?: stringResource(Res.string.liked)
                     } else {
-                        stringResource(Res.string.like)
+                        uncheckedLabel ?: stringResource(Res.string.like)
                     },
                 style = typo().titleSmall,
                 // Matches [ActionButton], which this sits directly above in every sheet that uses
@@ -3231,10 +3233,16 @@ fun PlaylistBottomSheet(
     saveAs: PlaylistEntity? = null,
     // What "Share as image" draws; the row is shown only when the caller has it.
     shareCard: ShareCardItem? = null,
+    allowSaveOnlinePlaylist: Boolean = false,
+    onSaveAsLocalPlaylist: (() -> Unit)? = null,
+    onAddTracksToLocalPlaylist: ((Long) -> Unit)? = null,
     localPlaylistRepository: LocalPlaylistRepository = koinInject(),
     playlistRepository: PlaylistRepository = koinInject(),
+    sharedViewModel: SharedViewModel = koinInject(),
 ) {
     var shareImage by remember { mutableStateOf(false) }
+    var showAddToLocalPlaylist by remember { mutableStateOf(false) }
+    var localPlaylists by remember { mutableStateOf<List<LocalPlaylistEntity>>(emptyList()) }
     val coroutineScope = rememberCoroutineScope()
     var isSavedToLocal by remember { mutableStateOf(false) }
     val modelBottomSheetState =
@@ -3306,6 +3314,7 @@ fun PlaylistBottomSheet(
 
     LaunchedEffect(true) {
         localPlaylistRepository.getAllLocalPlaylists().collect {
+            localPlaylists = it
             isSavedToLocal = it.any { playlist -> playlist.youtubePlaylistId == playlistId }
         }
     }
@@ -3339,7 +3348,12 @@ fun PlaylistBottomSheet(
                         playlistRepository.getPlaylist(saveAs.id).map { it?.liked == true }
                     }.collectAsState(null)
                     liked?.let { initial ->
-                        CheckBoxActionButton(defaultChecked = initial, isHeartIcon = true) { checked ->
+                        CheckBoxActionButton(
+                            defaultChecked = initial,
+                            isHeartIcon = true,
+                            uncheckedLabel = "Add to library",
+                            checkedLabel = "Saved in library",
+                        ) { checked ->
                             // The sheet stays open, so the write finishes in this scope. IGNORE: a row
                             // the page already wrote keeps everything it holds.
                             coroutineScope.launch {
@@ -3349,14 +3363,20 @@ fun PlaylistBottomSheet(
                         }
                     }
                 }
-                if (onAddToQueue != null) {
+                val queueAction =
+                    onAddToQueue ?: if (allowSaveOnlinePlaylist) {
+                        { sharedViewModel.addOnlinePlaylistToQueue(playlistId) }
+                    } else {
+                        null
+                    }
+                if (queueAction != null) {
                     val addToQueueBlock = rememberAddToQueueBlock()
                     ActionButton(
                         icon = SimpIcons.QueueMusic,
                         text = addToQueueBlock.addToQueueLabel(),
                         enable = addToQueueBlock == null,
                     ) {
-                        onAddToQueue()
+                        queueAction()
                         hideModalBottomSheet()
                     }
                 }
@@ -3382,6 +3402,30 @@ fun PlaylistBottomSheet(
                         onSaveToLocal.invoke()
                         hideModalBottomSheet()
                     }
+                } else if (allowSaveOnlinePlaylist) {
+                    ActionButton(
+                        icon = SimpIcons.PlaylistAdd,
+                        text = Res.string.save_to_local_playlist,
+                    ) {
+                        if (onSaveAsLocalPlaylist != null) {
+                            onSaveAsLocalPlaylist()
+                        } else {
+                            sharedViewModel.saveOnlinePlaylistAsLocalPlaylist(
+                                playlistId = playlistId,
+                                title = playlistName,
+                                thumbnail = saveAs?.thumbnails ?: shareCard?.artworkUrl,
+                            )
+                        }
+                        hideModalBottomSheet()
+                    }
+                }
+                if (allowSaveOnlinePlaylist) {
+                    ActionButton(
+                        icon = SimpIcons.AddCircleOutline,
+                        text = Res.string.add_to_a_playlist,
+                    ) {
+                        showAddToLocalPlaylist = true
+                    }
                 }
                 val shareTitle = stringResource(Res.string.share)
                 ActionButton(icon = SimpIcons.Share, text = Res.string.share) {
@@ -3399,6 +3443,29 @@ fun PlaylistBottomSheet(
     }
 
     // After the menu, so it attaches last and stays on top. Closing it closes the menu too.
+    if (showAddToLocalPlaylist) {
+        AddToPlaylistModalBottomSheet(
+            isBottomSheetVisible = true,
+            listLocalPlaylist = localPlaylists,
+            listYouTubePlaylist = emptyList(),
+            onDismiss = {
+                showAddToLocalPlaylist = false
+                hideModalBottomSheet()
+            },
+            onClick = { targetLocal ->
+                if (onAddTracksToLocalPlaylist != null) {
+                    onAddTracksToLocalPlaylist(targetLocal.id)
+                } else {
+                    sharedViewModel.addOnlinePlaylistTracksToLocalPlaylist(
+                        playlistId = playlistId,
+                        targetLocalPlaylistId = targetLocal.id,
+                    )
+                }
+            },
+            onYTPlaylistClick = {},
+        )
+    }
+
     if (shareImage && shareCard != null) {
         ShareItemSheet(
             item = shareCard,

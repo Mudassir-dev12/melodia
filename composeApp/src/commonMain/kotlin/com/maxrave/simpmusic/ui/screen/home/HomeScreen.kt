@@ -50,11 +50,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,6 +84,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -143,6 +147,7 @@ import com.maxrave.simpmusic.ui.component.CreateActions
 import com.maxrave.simpmusic.ui.component.DropdownButton
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.ExpandableChip
+import com.maxrave.simpmusic.ui.component.FeedPreferencesDialog
 import com.maxrave.simpmusic.ui.component.FootgunsStarDialog
 import com.maxrave.simpmusic.ui.component.HomeDiscoverSection
 import com.maxrave.simpmusic.ui.component.HomeItem
@@ -163,12 +168,13 @@ import com.maxrave.simpmusic.ui.component.SectionHeaderButton
 import com.maxrave.simpmusic.ui.component.ShareSavedLyricsDialog
 import com.maxrave.simpmusic.ui.component.homeCardAspectRatio
 import com.maxrave.simpmusic.ui.component.rememberHolderPainter
-import com.maxrave.simpmusic.ui.icon.Notifications
+import com.maxrave.simpmusic.ui.icon.Logout
 import com.maxrave.simpmusic.ui.icon.Person
 import com.maxrave.simpmusic.ui.icon.SimpIcons
+import com.maxrave.simpmusic.ui.icon.Visibility
+import com.maxrave.simpmusic.ui.icon.VisibilityOff
 import com.maxrave.simpmusic.ui.navigation.destination.home.HomeDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.MoodDestination
-import com.maxrave.simpmusic.ui.navigation.destination.home.NotificationDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.SettingsDestination
 import com.maxrave.simpmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.maxrave.simpmusic.ui.navigation.destination.list.ArtistDestination
@@ -230,7 +236,6 @@ import simpmusic.composeapp.generated.resources.let_s_start_with_a_radio
 import simpmusic.composeapp.generated.resources.log_in_to_YouTube
 import simpmusic.composeapp.generated.resources.log_in_warning
 import simpmusic.composeapp.generated.resources.mood
-import simpmusic.composeapp.generated.resources.notification
 import simpmusic.composeapp.generated.resources.party
 import simpmusic.composeapp.generated.resources.play_all
 import simpmusic.composeapp.generated.resources.quick_picks
@@ -286,16 +291,26 @@ fun HomeScreen(
     val isScrollingUp by scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
     val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()
+    val personalizedShelves by viewModel.personalizedShelves.collectAsStateWithLifecycle()
+    val feedPreferences by viewModel.feedPreferences.collectAsStateWithLifecycle()
+    val feedOnboardingDone by viewModel.feedOnboardingDone.collectAsStateWithLifecycle()
+    val params by viewModel.params.collectAsStateWithLifecycle()
     // Any shelf YouTube heads with the listener's own avatar over its title (Listen again is one of
     // several). Home's header already shows the avatar, so those shelves drop it and keep their name
     // and title. Matched on the name rather than on any shelf title, the way the old Welcome back row did.
     val homeShelves =
-        remember(homeData, accountInfo) {
+        remember(homeData, personalizedShelves, params, accountInfo) {
+            val combined =
+                if (params == null && personalizedShelves.isNotEmpty()) {
+                    personalizedShelves + homeData
+                } else {
+                    homeData
+                }
             val accountName = accountInfo?.first
             if (accountName.isNullOrBlank()) {
-                homeData
+                combined
             } else {
-                homeData.map {
+                combined.map {
                     if (it.subtitle.equals(accountName, ignoreCase = true)) it.copy(thumbnail = null) else it
                 }
             }
@@ -311,7 +326,6 @@ fun HomeScreen(
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
     val chipRowState = rememberScrollState()
-    val params by viewModel.params.collectAsStateWithLifecycle()
     val homeListState by viewModel.homeListState.collectAsStateWithLifecycle()
     val continuation by viewModel.continuation.collectAsStateWithLifecycle()
 
@@ -321,10 +335,19 @@ fun HomeScreen(
     val shareLyricsPermissions by sharedViewModel.shareSavedLyrics.collectAsStateWithLifecycle()
     val vpsSyncState by sharedViewModel.vpsSyncState.collectAsStateWithLifecycle()
     var showFirstInstallSignInDialog by rememberSaveable { mutableStateOf(false) }
+    var showFeedPreferencesDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (sharedViewModel.getString("melodia_onboarding_seen") != "true" && !vpsSyncState.isSignedIn) {
             showFirstInstallSignInDialog = true
+        }
+    }
+
+    LaunchedEffect(feedOnboardingDone, vpsSyncState.isSignedIn, showFirstInstallSignInDialog) {
+        if (!showFirstInstallSignInDialog && feedOnboardingDone == false) {
+            if (vpsSyncState.isSignedIn || sharedViewModel.getString("melodia_onboarding_seen") == "true") {
+                showFeedPreferencesDialog = true
+            }
         }
     }
 
@@ -440,6 +463,9 @@ fun HomeScreen(
     val onRefresh: () -> Unit = {
         isRefreshing = true
         viewModel.getHomeItemList(params)
+        if (params == null) {
+            viewModel.refreshPersonalizedFeed()
+        }
         Logger.w("HomeScreen", "onRefresh")
     }
     LaunchedEffect(key1 = reloadDestination) {
@@ -585,7 +611,7 @@ fun HomeScreen(
 
     val otherDialogOpen =
         appDialogOpen || showReviewDialog || showRequestShareLyricsPermissions || showBlogPromoDialog ||
-            showFootgunsDialog || shouldShowLogInAlert
+            showFootgunsDialog || shouldShowLogInAlert || showFirstInstallSignInDialog || showFeedPreferencesDialog
     // The launch banner, decided once per launch. It waits for Home to settle on its own dialogs (the
     // open count and the lyrics-sharing flag load just after the first frame) and for the update check
     // started at launch, however long that takes, so an update dialog comes first. Then it takes the
@@ -755,17 +781,19 @@ fun HomeScreen(
     }
 
     if (showFirstInstallSignInDialog) {
-        var serverUrlInput by remember(vpsSyncState.serverUrl) {
-            mutableStateOf(vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" })
-        }
+        val defaultServerUrl = vpsSyncState.serverUrl.ifBlank { "https://melodia.mudassir-dev.me" }
         var emailInput by remember { mutableStateOf("") }
         var passwordInput by remember { mutableStateOf("") }
+        var passwordVisible by remember { mutableStateOf(false) }
         var isRegisterMode by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = {
                 sharedViewModel.putString("melodia_onboarding_seen", "true")
                 showFirstInstallSignInDialog = false
+                if (feedOnboardingDone != true) {
+                    showFeedPreferencesDialog = true
+                }
             },
             title = {
                 Text(
@@ -784,13 +812,6 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     TextField(
-                        value = serverUrlInput,
-                        onValueChange = { serverUrlInput = it },
-                        label = { Text("VPS Server URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextField(
                         value = emailInput,
                         onValueChange = { emailInput = it },
                         label = { Text("Email") },
@@ -802,11 +823,29 @@ fun HomeScreen(
                         onValueChange = { passwordInput = it },
                         label = { Text("Password (min 8 chars)") },
                         singleLine = true,
+                        visualTransformation =
+                            if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) SimpIcons.VisibilityOff else SimpIcons.Visibility,
+                                    contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     vpsSyncState.lastError?.let { err ->
+                        val friendlyErr =
+                            if (err.contains("not verified", ignoreCase = true) ||
+                                err.contains("certificate", ignoreCase = true)
+                            ) {
+                                "Cloud server SSL certificate is not configured yet. Please try again later or continue as Guest."
+                            } else {
+                                err
+                            }
                         Text(
-                            text = err,
+                            text = friendlyErr,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -824,20 +863,31 @@ fun HomeScreen(
             },
             confirmButton = {
                 Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         sharedViewModel.vpsAuthenticateAndSync(
-                            serverUrl = serverUrlInput,
+                            serverUrl = defaultServerUrl,
                             email = emailInput,
                             password = passwordInput,
                             isRegister = isRegisterMode,
                             onSuccess = {
                                 sharedViewModel.putString("melodia_onboarding_seen", "true")
                                 showFirstInstallSignInDialog = false
+                                if (feedOnboardingDone != true) {
+                                    showFeedPreferencesDialog = true
+                                }
                             },
                         )
                     },
                 ) {
-                    Text(if (isRegisterMode) "Register" else "Sign In")
+                    Text(
+                        text = if (isRegisterMode) "Register" else "Sign In",
+                        color = Color.White,
+                    )
                 }
             },
             dismissButton = {
@@ -845,10 +895,27 @@ fun HomeScreen(
                     onClick = {
                         sharedViewModel.putString("melodia_onboarding_seen", "true")
                         showFirstInstallSignInDialog = false
+                        if (feedOnboardingDone != true) {
+                            showFeedPreferencesDialog = true
+                        }
                     },
                 ) {
                     Text("Continue as Guest")
                 }
+            },
+        )
+    }
+
+    if (showFeedPreferencesDialog) {
+        FeedPreferencesDialog(
+            initialPreferences = feedPreferences,
+            onSave = { prefs ->
+                viewModel.saveFeedPreferences(prefs)
+                showFeedPreferencesDialog = false
+            },
+            onSkip = {
+                viewModel.skipFeedOnboarding()
+                showFeedPreferencesDialog = false
             },
         )
     }
@@ -883,7 +950,7 @@ fun HomeScreen(
         ) {
             Crossfade(targetState = loading && !offlineOnly, label = "Home Shimmer") { loading ->
                 if (!loading) {
-                    if (homeData.isEmpty() || offlineOnly) {
+                    if ((homeData.isEmpty() && (params != null || personalizedShelves.isEmpty())) || offlineOnly) {
                         OfflineErrorState(
                             offlineOnly = offlineOnly,
                             onRetry = if (offlineOnly) viewModel::turnOffOfflineOnly else onRefresh,
@@ -1223,9 +1290,10 @@ fun HomeScreen(
                 ) {
                     Box(Modifier.padding(start = 16.dp, end = 8.dp)) {
                         HomeAccountButton(
-                            accountName = accountInfo?.first,
-                            thumbnailUrl = accountInfo?.second,
-                            navController = navController,
+                            accountName = if (vpsSyncState.isSignedIn) vpsSyncState.userEmail else null,
+                            thumbnailUrl = null,
+                            onSignInClick = { showFirstInstallSignInDialog = true },
+                            onLogoutClick = { sharedViewModel.vpsSignOut() },
                         )
                     }
                     BoxWithConstraints(
@@ -1271,6 +1339,14 @@ fun HomeScreen(
                                     isAnimated = loading,
                                     backdrop = chipBackdrop,
                                 )
+                                Chip(
+                                    isAnimated = false,
+                                    isSelected = showFeedPreferencesDialog,
+                                    text = "Tune Feed",
+                                    backdrop = chipBackdrop,
+                                ) {
+                                    showFeedPreferencesDialog = true
+                                }
                             }
                             if (!createPinned) {
                                 Box(Modifier.padding(start = 8.dp)) { createActions() }
@@ -1344,7 +1420,8 @@ private const val CHIP_FADE_STEPS = 24
 private fun HomeAccountButton(
     accountName: String?,
     thumbnailUrl: String?,
-    navController: NavController,
+    onSignInClick: () -> Unit,
+    onLogoutClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Sign-out blanks the stored account name, so a blank name is the signed-out state.
@@ -1397,27 +1474,33 @@ private fun HomeAccountButton(
                     Text(text = greeting, style = typo().bodySmall)
                 }
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.notification), style = typo().bodyMedium) },
-                leadingIcon = { Icon(SimpIcons.Notifications, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    navController.navigate(NotificationDestination)
-                },
-            )
             if (!signedIn) {
                 Button(
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFF01238),
+                            contentColor = Color.White,
+                        ),
                     onClick = {
                         menuOpen = false
-                        navController.navigate(LoginDestination)
+                        onSignInClick()
                     },
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    Text(stringResource(Res.string.log_in_to_YouTube), color = LocalContentColor.current)
+                    Text("Sign in to Melodia", color = Color.White)
                 }
+            } else {
+                DropdownMenuItem(
+                    text = { Text("Log out", style = typo().bodyMedium) },
+                    leadingIcon = { Icon(SimpIcons.Logout, contentDescription = null) },
+                    onClick = {
+                        menuOpen = false
+                        onLogoutClick()
+                    },
+                )
             }
         }
     }
