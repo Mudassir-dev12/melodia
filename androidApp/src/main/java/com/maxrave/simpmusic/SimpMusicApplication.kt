@@ -50,7 +50,9 @@ import org.simpmusic.discord.configDiscord
 import org.simpmusic.lastfm.configLastfm
 import java.io.File
 import java.lang.reflect.Field
+import com.maxrave.simpmusic.service.announcement.AnnouncementWorker
 import com.maxrave.simpmusic.utils.SmallerArtwork
+import com.maxrave.simpmusic.service.announcement.AnnouncementWorker
 import com.maxrave.simpmusic.utils.SmallerArtworkInterceptor
 
 class SimpMusicApplication :
@@ -109,6 +111,8 @@ class SimpMusicApplication :
         applicationScope.launch {
             librarySyncScheduler.observeAndSchedule()
         }
+
+        AnnouncementWorker.schedule(this)
 
         CaocConfig.Builder
             .create()

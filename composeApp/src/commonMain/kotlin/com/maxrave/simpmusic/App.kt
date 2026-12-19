@@ -70,6 +70,7 @@ import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.expect.Orientation
 import com.maxrave.simpmusic.expect.currentOrientation
+import com.maxrave.simpmusic.expect.downloadAndInstallUpdate
 import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.LocalAppWindowHeight
 import com.maxrave.simpmusic.expect.ui.layerBackdrop
@@ -997,7 +998,16 @@ fun App(
                                 onClick = {
                                     shouldShowUpdateDialog = false
                                     viewModel.showedUpdateDialog = false
-                                    openUrl("https://melodia.mudassir-dev.me")
+                                    val apkUrl =
+                                        if (viewModel.isLiteBuild) {
+                                            "https://melodia.mudassir-dev.me/downloads/Melodia-Lite.apk"
+                                        } else {
+                                            "https://melodia.mudassir-dev.me/downloads/Melodia.apk"
+                                        }
+                                    downloadAndInstallUpdate(
+                                        apkUrl = apkUrl,
+                                        fallbackUrl = "https://melodia.mudassir-dev.me",
+                                    )
                                 },
                             ) {
                                 Text(
