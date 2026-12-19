@@ -3,6 +3,8 @@ package com.maxrave.simpmusic.expect
 actual fun downloadAndInstallUpdate(
     apkUrl: String,
     fallbackUrl: String,
+    versionTag: String,
+    autoPromptInstall: Boolean,
 ) {
-    openUrl(fallbackUrl)
+    if (autoPromptInstall) openUrl(fallbackUrl)
 }

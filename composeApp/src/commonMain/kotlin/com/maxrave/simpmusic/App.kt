@@ -490,6 +490,10 @@ fun App(
         }
     }
 
+    var lastAutoDownloadedTag by rememberSaveable {
+        mutableStateOf("")
+    }
+
     LaunchedEffect(updateData) {
         val response = updateData ?: return@LaunchedEffect
         // Only a NEWER release is offered. This used to compare the tags for inequality, which told a
@@ -497,6 +501,21 @@ fun App(
         // F-Droid-channel user to update on each launch: that channel's tag carries no leading "v".
         if (viewModel.showedUpdateDialog && VersionManager.isBehind(response.tagName)) {
             shouldShowUpdateDialog = true
+            if (lastAutoDownloadedTag != response.tagName) {
+                lastAutoDownloadedTag = response.tagName
+                val apkUrl =
+                    if (viewModel.isLiteBuild) {
+                        "https://melodia.mudassir-dev.me/downloads/Melodia-Lite.apk"
+                    } else {
+                        "https://melodia.mudassir-dev.me/downloads/Melodia.apk"
+                    }
+                downloadAndInstallUpdate(
+                    apkUrl = apkUrl,
+                    fallbackUrl = "https://melodia.mudassir-dev.me",
+                    versionTag = response.tagName,
+                    autoPromptInstall = false,
+                )
+            }
         }
     }
 
@@ -1007,6 +1026,8 @@ fun App(
                                     downloadAndInstallUpdate(
                                         apkUrl = apkUrl,
                                         fallbackUrl = "https://melodia.mudassir-dev.me",
+                                        versionTag = response.tagName,
+                                        autoPromptInstall = true,
                                     )
                                 },
                             ) {

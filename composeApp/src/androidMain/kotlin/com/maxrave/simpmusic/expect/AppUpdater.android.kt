@@ -12,19 +12,44 @@ import org.koin.mp.KoinPlatform.getKoin
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+
+private val isDownloadingUpdate = AtomicBoolean(false)
 
 actual fun downloadAndInstallUpdate(
     apkUrl: String,
     fallbackUrl: String,
+    versionTag: String,
+    autoPromptInstall: Boolean,
 ) {
     val activity: AppCompatActivity = getKoin().get()
     val appContext = activity.applicationContext
-    Toast.makeText(appContext, "Downloading Melodia update...", Toast.LENGTH_SHORT).show()
+    val safeTag = versionTag.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "latest" }
+    val outFile = File(appContext.cacheDir, "melodia-update-$safeTag.apk")
+
+    // If already downloaded in background, launch installer immediately
+    if (outFile.exists() && outFile.length() > 1_000_000L) {
+        if (autoPromptInstall) {
+            launchInstaller(appContext, outFile)
+        }
+        return
+    }
+
+    if (!isDownloadingUpdate.compareAndSet(false, true)) {
+        if (autoPromptInstall) {
+            Toast.makeText(appContext, "Melodia update is downloading in background...", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+
+    if (autoPromptInstall) {
+        Toast.makeText(appContext, "Downloading Melodia update...", Toast.LENGTH_SHORT).show()
+    }
 
     CoroutineScope(Dispatchers.IO).launch {
         try {
-            val outFile = File(appContext.cacheDir, "melodia-update.apk")
-            if (outFile.exists()) outFile.delete()
+            val tmpFile = File(appContext.cacheDir, "melodia-update-$safeTag.apk.part")
+            if (tmpFile.exists()) tmpFile.delete()
 
             var currentUrl = apkUrl
             var conn: HttpURLConnection? = null
@@ -32,7 +57,7 @@ actual fun downloadAndInstallUpdate(
                 val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
                     connectTimeout = 15_000
-                    readTimeout = 60_000
+                    readTimeout = 120_000
                 }
                 val code = c.responseCode
                 if (code in 300..399) {
@@ -53,31 +78,45 @@ actual fun downloadAndInstallUpdate(
             }
 
             activeConn.inputStream.use { input ->
-                outFile.outputStream().use { output ->
+                tmpFile.outputStream().use { output ->
                     input.copyTo(output, bufferSize = 32 * 1024)
                 }
             }
             activeConn.disconnect()
 
-            val uri =
-                FileProvider.getUriForFile(
-                    appContext,
-                    "${appContext.packageName}.FileProvider",
-                    outFile,
-                )
-            val installIntent =
-                Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
+            if (outFile.exists()) outFile.delete()
+            tmpFile.renameTo(outFile)
+
             withContext(Dispatchers.Main) {
-                appContext.startActivity(installIntent)
+                launchInstaller(appContext, outFile)
             }
         } catch (_: Exception) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(appContext, "Opening download page...", Toast.LENGTH_SHORT).show()
-                openUrl(fallbackUrl)
+            if (autoPromptInstall) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, "Opening download page...", Toast.LENGTH_SHORT).show()
+                    openUrl(fallbackUrl)
+                }
             }
+        } finally {
+            isDownloadingUpdate.set(false)
         }
     }
+}
+
+private fun launchInstaller(
+    appContext: android.content.Context,
+    apkFile: File,
+) {
+    val uri =
+        FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.FileProvider",
+            apkFile,
+        )
+    val installIntent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    appContext.startActivity(installIntent)
 }

@@ -656,6 +656,14 @@ class SharedViewModel(
             }
         }
         viewModelScope.launch {
+            while (true) {
+                delay(5 * 60 * 1000L)
+                if (dataStoreManager.autoCheckForUpdates.first() == TRUE) {
+                    checkForUpdate()
+                }
+            }
+        }
+        viewModelScope.launch {
             dataStoreManager.getString(NetworkPrefs.SMALLER_ARTWORK_MOBILE).collect { SmallerArtwork.enabled = it == TRUE }
         }
         viewModelScope.launch {

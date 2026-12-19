@@ -156,7 +156,7 @@ class AnnouncementWorker(
             wm.enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<AnnouncementWorker>(6, TimeUnit.HOURS)
+                PeriodicWorkRequestBuilder<AnnouncementWorker>(15, TimeUnit.MINUTES)
                     .setConstraints(constraints)
                     .build(),
             )
