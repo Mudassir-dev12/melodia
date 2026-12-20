@@ -53,8 +53,6 @@ import java.lang.reflect.Field
 import com.maxrave.simpmusic.service.announcement.AnnouncementWorker
 import com.maxrave.simpmusic.service.update.UpdateCheckWorker
 import com.maxrave.simpmusic.utils.SmallerArtwork
-import com.maxrave.simpmusic.service.announcement.AnnouncementWorker
-import com.maxrave.simpmusic.service.update.UpdateCheckWorker
 import com.maxrave.simpmusic.utils.SmallerArtworkInterceptor
 
 class SimpMusicApplication :
