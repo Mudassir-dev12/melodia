@@ -1170,7 +1170,7 @@ fun HomeScreen(
                                                     CHART_SUPPORTED_COUNTRY.itemsData.getOrNull(
                                                         CHART_SUPPORTED_COUNTRY.items.indexOf(it),
                                                     )
-                                                        ?: CHART_SUPPORTED_COUNTRY.itemsData[1],
+                                                        ?: "Pakistan",
                                             ) {
                                                 viewModel.exploreChart(
                                                     CHART_SUPPORTED_COUNTRY.items[
