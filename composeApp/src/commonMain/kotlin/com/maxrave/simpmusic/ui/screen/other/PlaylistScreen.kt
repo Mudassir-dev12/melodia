@@ -1314,9 +1314,29 @@ fun PlaylistScreen(
                         playlistId = data.id,
                         playlistName = data.title,
                         isYourYouTubePlaylist = isYourYouTubePlaylist && !data.isRadio,
+                        allowSaveOnlinePlaylist = true,
                         onSaveToLocal = {
                             viewModel.getFullTracks { track ->
                                 viewModel.saveToLocal(track)
+                            }
+                        },
+                        onSaveAsLocalPlaylist = {
+                            viewModel.getFullTracks { track ->
+                                sharedViewModel.saveOnlinePlaylistAsLocalPlaylist(
+                                    playlistId = data.id,
+                                    title = data.title,
+                                    thumbnail = data.thumbnail,
+                                    tracksOverride = track,
+                                )
+                            }
+                        },
+                        onAddTracksToLocalPlaylist = { targetId ->
+                            viewModel.getFullTracks { track ->
+                                sharedViewModel.addOnlinePlaylistTracksToLocalPlaylist(
+                                    playlistId = data.id,
+                                    targetLocalPlaylistId = targetId,
+                                    tracksOverride = track,
+                                )
                             }
                         },
                         onEditTitle = { newTitle ->

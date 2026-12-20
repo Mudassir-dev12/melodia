@@ -109,6 +109,9 @@ import kotlin.time.Clock
 /** DataStore key of the "Scroll long text" setting, read by [SharedViewModel.getTitleMarquee] too. */
 const val TITLE_MARQUEE_KEY = "title_marquee"
 
+/** DataStore key of the "Low-End / Performance Mode" setting, read by [SharedViewModel.getReduceAnimations] too. */
+const val REDUCE_ANIMATIONS_KEY = "reduce_animations"
+
 /** DataStore key of the "Liquid glass look" slider (0 Clear … 1 Tinted), read by [SharedViewModel.getLiquidGlassTint] too. */
 const val LIQUID_GLASS_TINT_KEY = "liquid_glass_tint"
 
@@ -229,36 +232,53 @@ class SettingsViewModel(
 
     fun vpsSyncNow() {
         viewModelScope.launch {
-            val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
-            PlaylistTrimManager.trims.value.forEach { (key, range) ->
-                val sep = key.indexOf("::")
-                if (sep <= 0) return@forEach
-                val playlistId = key.substring(0, sep).toLongOrNull() ?: return@forEach
-                val videoId = key.substring(sep + 2)
-                if (videoId.isEmpty()) return@forEach
-                trimsByPlaylist
-                    .getOrPut(playlistId) { mutableListOf() }
-                    .add(
-                        PlaylistTrimWire(
-                            videoId = videoId,
-                            startMs = range.startMs,
-                            endMs = range.endMs,
-                            mode = range.mode.name,
-                        ),
-                    )
-            }
+            val trimsByPlaylist = collectTrimsByPlaylist()
             val result = vpsSyncRepository.syncNow(trimsByPlaylist)
-            result.onSuccess { synced ->
-                synced.trimsByPlaylistId.forEach { (playlistId, wires) ->
-                    val mapped =
-                        wires.associate { wire ->
-                            val mode =
-                                runCatching { TrimMode.valueOf(wire.mode) }
-                                    .getOrDefault(TrimMode.KEEP_SEGMENT)
-                            wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
-                        }
-                    PlaylistTrimManager.mergePlaylistTrims(playlistId, mapped)
-                }
+            applyRestoredTrims(result)
+        }
+    }
+
+    fun vpsForceResyncAll() {
+        viewModelScope.launch {
+            val trimsByPlaylist = collectTrimsByPlaylist()
+            val result = vpsSyncRepository.forceResyncAll(trimsByPlaylist)
+            applyRestoredTrims(result)
+        }
+    }
+
+    private fun collectTrimsByPlaylist(): Map<Long, List<PlaylistTrimWire>> {
+        val trimsByPlaylist = mutableMapOf<Long, MutableList<PlaylistTrimWire>>()
+        PlaylistTrimManager.trims.value.forEach { (key, range) ->
+            val sep = key.indexOf("::")
+            if (sep <= 0) return@forEach
+            val playlistId = key.substring(0, sep).toLongOrNull() ?: return@forEach
+            val videoId = key.substring(sep + 2)
+            if (videoId.isEmpty()) return@forEach
+            trimsByPlaylist
+                .getOrPut(playlistId) { mutableListOf() }
+                .add(
+                    PlaylistTrimWire(
+                        videoId = videoId,
+                        startMs = range.startMs,
+                        endMs = range.endMs,
+                        mode = range.mode.name,
+                    ),
+                )
+        }
+        return trimsByPlaylist
+    }
+
+    private fun applyRestoredTrims(result: Result<com.maxrave.domain.repository.VpsSyncResult>) {
+        result.onSuccess { synced ->
+            synced.trimsByPlaylistId.forEach { (playlistId, wires) ->
+                val mapped =
+                    wires.associate { wire ->
+                        val mode =
+                            runCatching { TrimMode.valueOf(wire.mode) }
+                                .getOrDefault(TrimMode.KEEP_SEGMENT)
+                        wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
+                    }
+                PlaylistTrimManager.replacePlaylistTrims(playlistId, mapped)
             }
         }
     }
@@ -384,6 +404,9 @@ class SettingsViewModel(
 
     private val _titleMarquee = MutableStateFlow(true)
     val titleMarquee: StateFlow<Boolean> = _titleMarquee
+
+    private val _reduceAnimations = MutableStateFlow(false)
+    val reduceAnimations: StateFlow<Boolean> = _reduceAnimations
 
     private val _liquidGlassTint = MutableStateFlow(LiquidGlassLook.DEFAULT)
     val liquidGlassTint: StateFlow<Float> = _liquidGlassTint
@@ -563,6 +586,9 @@ class SettingsViewModel(
         getEnableLiquidGlass()
         viewModelScope.launch {
             dataStoreManager.getString(TITLE_MARQUEE_KEY).collect { _titleMarquee.value = it != DataStoreManager.FALSE }
+        }
+        viewModelScope.launch {
+            dataStoreManager.getString(REDUCE_ANIMATIONS_KEY).collect { _reduceAnimations.value = it == DataStoreManager.TRUE }
         }
         viewModelScope.launch {
             dataStoreManager.getString(LIQUID_GLASS_TINT_KEY).collect { _liquidGlassTint.value = it.toLiquidGlassTint() }
@@ -1004,6 +1030,17 @@ class SettingsViewModel(
     fun setTitleMarquee(enabled: Boolean) {
         viewModelScope.launch {
             dataStoreManager.putString(TITLE_MARQUEE_KEY, if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE)
+        }
+    }
+
+    fun setReduceAnimations(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStoreManager.putString(REDUCE_ANIMATIONS_KEY, if (enabled) DataStoreManager.TRUE else DataStoreManager.FALSE)
+            if (enabled) {
+                dataStoreManager.setEnableLiquidGlass(false)
+                dataStoreManager.putString(TITLE_MARQUEE_KEY, DataStoreManager.FALSE)
+                getEnableLiquidGlass()
+            }
         }
     }
 

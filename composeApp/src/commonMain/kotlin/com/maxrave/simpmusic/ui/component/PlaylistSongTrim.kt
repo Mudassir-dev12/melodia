@@ -121,6 +121,19 @@ object PlaylistTrimManager {
             .mapKeys { (k, _) -> k.removePrefix(prefix) }
     }
 
+    fun replacePlaylistTrims(playlistId: Long, incoming: Map<String, TrimRange>) {
+        val prefix = "$playlistId::"
+        var snapshot: Map<String, TrimRange> = emptyMap()
+        _trims.update { current ->
+            val updated = current.filterKeys { !it.startsWith(prefix) }.toMutableMap()
+            incoming.forEach { (videoId, range) ->
+                updated[key(playlistId, videoId)] = range
+            }
+            updated.toMap().also { snapshot = it }
+        }
+        persist(snapshot)
+    }
+
     fun mergePlaylistTrims(playlistId: Long, incoming: Map<String, TrimRange>) {
         if (incoming.isEmpty()) return
         var snapshot: Map<String, TrimRange> = emptyMap()

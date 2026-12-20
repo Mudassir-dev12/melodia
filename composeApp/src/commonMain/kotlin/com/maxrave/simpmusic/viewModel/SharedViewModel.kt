@@ -26,6 +26,7 @@ import com.maxrave.domain.data.entities.SongEntity
 import com.maxrave.domain.data.entities.SongInfoEntity
 import com.maxrave.domain.data.entities.TranslatedLyricsEntity
 import com.maxrave.domain.data.model.browse.album.Track
+import com.maxrave.domain.data.model.browse.playlist.PlaylistBrowse
 import com.maxrave.domain.data.model.canvas.CanvasResult
 import com.maxrave.domain.data.model.download.DownloadProgress
 import com.maxrave.domain.data.model.intent.GenericIntent
@@ -76,6 +77,7 @@ import com.maxrave.domain.repository.UpdateRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.domain.utils.YouTubeLikeStatus
 import com.maxrave.domain.utils.isEndlessQueueId
+import com.maxrave.domain.utils.isRadioPlaylistId
 import com.maxrave.domain.utils.toLyrics
 import com.maxrave.domain.utils.toLyricsEntity
 import com.maxrave.domain.utils.toSongEntity
@@ -84,7 +86,6 @@ import com.maxrave.domain.utils.toTrack
 import com.maxrave.logger.LogLevel
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
-import com.maxrave.simpmusic.expect.currentAppIcon
 import com.maxrave.simpmusic.expect.getDownloadFolderPath
 import com.maxrave.simpmusic.expect.isOnUnmeteredNetwork
 import com.maxrave.simpmusic.expect.ui.toByteArray
@@ -98,6 +99,7 @@ import com.maxrave.simpmusic.utils.decodeLyricsPromos
 import com.maxrave.simpmusic.utils.decodePromos
 import com.maxrave.simpmusic.utils.shownPromoIds
 import com.maxrave.simpmusic.utils.withShownPromo
+import com.maxrave.simpmusic.viewModel.REDUCE_ANIMATIONS_KEY
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -133,8 +135,10 @@ import org.koin.core.component.inject
 import org.simpmusic.lastfm.completeLogin
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.added_local_playlist
+import simpmusic.composeapp.generated.resources.added_to_playlist
 import simpmusic.composeapp.generated.resources.added_to_queue
 import simpmusic.composeapp.generated.resources.added_to_youtube_liked
+import simpmusic.composeapp.generated.resources.auto_created_by_youtube_music
 import simpmusic.composeapp.generated.resources.dislike_removed
 import simpmusic.composeapp.generated.resources.disliked
 import simpmusic.composeapp.generated.resources.error
@@ -142,9 +146,12 @@ import simpmusic.composeapp.generated.resources.discord_login_failed
 import simpmusic.composeapp.generated.resources.lastfm_login_failed
 import simpmusic.composeapp.generated.resources.login_success
 import simpmusic.composeapp.generated.resources.play_next
+import simpmusic.composeapp.generated.resources.radio
 import simpmusic.composeapp.generated.resources.removed_from_youtube_liked
 import simpmusic.composeapp.generated.resources.shared
+import simpmusic.composeapp.generated.resources.syncing
 import simpmusic.composeapp.generated.resources.updated
+import simpmusic.composeapp.generated.resources.view_count
 import simpmusic.composeapp.generated.resources.vote_submitted
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -186,6 +193,12 @@ class SharedViewModel(
     private val vpsSyncRepository: VpsSyncRepository,
 ) : BaseViewModel() {
     val vpsSyncState: StateFlow<VpsSyncState> get() = vpsSyncRepository.state
+
+    fun vpsSignOut() {
+        viewModelScope.launch {
+            vpsSyncRepository.signOut()
+        }
+    }
 
     fun vpsAuthenticateAndSync(
         serverUrl: String,
@@ -243,6 +256,9 @@ class SharedViewModel(
     var showedUpdateDialog: Boolean = false
 
     private val appIdentity: AppIdentity by inject()
+
+    val isLiteBuild: Boolean
+        get() = appIdentity.isLiteBuild
 
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate
@@ -470,7 +486,6 @@ class SharedViewModel(
                         "system_font" to key(SYSTEM_FONT_KEY),
                         "text_size" to d.getString(TEXT_SIZE_KEY).first().toTextSize().name.lowercase(),
                         "romanization" to d.romanizationLanguages.first().ifEmpty { "none" },
-                        *listOfNotNull(currentAppIcon()?.let { "app_icon" to it.name.lowercase() }).toTypedArray(),
                     ),
                 "settings_content" to
                     Telemetry.attributes(
@@ -627,7 +642,7 @@ class SharedViewModel(
                                     .getOrDefault(TrimMode.KEEP_SEGMENT)
                             wire.videoId to TrimRange(wire.startMs, wire.endMs, mode)
                         }
-                    PlaylistTrimManager.mergePlaylistTrims(playlistId, mapped)
+                    PlaylistTrimManager.replacePlaylistTrims(playlistId, mapped)
                 }
             },
         )
@@ -1875,6 +1890,140 @@ class SharedViewModel(
         }
     }
 
+    private suspend fun fetchTracksForOnlinePlaylist(playlistId: String): Pair<PlaylistBrowse?, List<Track>> {
+        val viewCountStr = getString(Res.string.view_count)
+        return if (playlistId.isRadioPlaylistId()) {
+            val res =
+                playlistRepository
+                    .getRadio(
+                        radioId = playlistId,
+                        defaultDescription = getString(Res.string.auto_created_by_youtube_music),
+                        radioString = getString(Res.string.radio),
+                        viewString = viewCountStr,
+                    ).first { it is Resource.Success || it is Resource.Error }
+            res.data?.first to res.data?.first?.tracks.orEmpty()
+        } else {
+            val res =
+                playlistRepository
+                    .getFullPlaylistData(playlistId, viewCountStr)
+                    .first { it is Resource.Success || it is Resource.Error }
+            res.data to res.data?.tracks.orEmpty()
+        }
+    }
+
+    fun saveOnlinePlaylistAsLocalPlaylist(
+        playlistId: String,
+        title: String,
+        thumbnail: String? = null,
+        tracksOverride: List<Track>? = null,
+    ) {
+        viewModelScope.launch {
+            val (browse, tracks) =
+                if (!tracksOverride.isNullOrEmpty()) {
+                    null to tracksOverride
+                } else {
+                    makeToast(getString(Res.string.syncing))
+                    withContext(Dispatchers.IO) { fetchTracksForOnlinePlaylist(playlistId) }
+                }
+            if (tracks.isEmpty()) {
+                makeToast(getString(Res.string.error))
+                return@launch
+            }
+            val resolvedTitle = title.ifBlank { browse?.title ?: "Playlist" }
+            val resolvedThumb = thumbnail?.takeIf { it.isNotBlank() } ?: browse?.thumbnails?.lastOrNull()?.url
+            val addedMsg = getString(Res.string.added_to_playlist)
+            val addedLocalMsg = getString(Res.string.added_local_playlist)
+            val errMsg = getString(Res.string.error)
+            val saved =
+                withContext(Dispatchers.IO) {
+                    localPlaylistRepository
+                        .insertLocalPlaylist(
+                            LocalPlaylistEntity(
+                                title = resolvedTitle,
+                                thumbnail = resolvedThumb,
+                            ),
+                            addedLocalMsg,
+                        ).lastOrNull()
+                    val newId =
+                        localPlaylistRepository
+                            .getAllLocalPlaylists()
+                            .firstOrNull()
+                            ?.maxByOrNull { it.id }
+                            ?.id
+                            ?: return@withContext false
+                    tracks.forEach { track ->
+                        localPlaylistRepository
+                            .addTrackToLocalPlaylist(
+                                id = newId,
+                                song = track.toSongEntity(),
+                                successMessage = addedMsg,
+                                updatedYtMessage = addedMsg,
+                                errorMessage = errMsg,
+                            ).lastOrNull()
+                    }
+                    true
+                }
+            makeToast(if (saved) addedLocalMsg else errMsg)
+        }
+    }
+
+    fun addOnlinePlaylistTracksToLocalPlaylist(
+        playlistId: String,
+        targetLocalPlaylistId: Long,
+        tracksOverride: List<Track>? = null,
+    ) {
+        viewModelScope.launch {
+            val tracks =
+                if (!tracksOverride.isNullOrEmpty()) {
+                    tracksOverride
+                } else {
+                    makeToast(getString(Res.string.syncing))
+                    withContext(Dispatchers.IO) { fetchTracksForOnlinePlaylist(playlistId).second }
+                }
+            if (tracks.isEmpty()) {
+                makeToast(getString(Res.string.error))
+                return@launch
+            }
+            val addedMsg = getString(Res.string.added_to_playlist)
+            val errMsg = getString(Res.string.error)
+            withContext(Dispatchers.IO) {
+                val existing =
+                    localPlaylistRepository
+                        .getAllLocalPlaylists()
+                        .firstOrNull()
+                        ?.find { it.id == targetLocalPlaylistId }
+                        ?.tracks
+                        .orEmpty()
+                        .toSet()
+                tracks
+                    .filterNot { it.videoId in existing }
+                    .forEach { track ->
+                        localPlaylistRepository
+                            .addTrackToLocalPlaylist(
+                                id = targetLocalPlaylistId,
+                                song = track.toSongEntity(),
+                                successMessage = addedMsg,
+                                updatedYtMessage = addedMsg,
+                                errorMessage = errMsg,
+                            ).lastOrNull()
+                    }
+            }
+            makeToast(addedMsg)
+        }
+    }
+
+    fun addOnlinePlaylistToQueue(playlistId: String) {
+        viewModelScope.launch {
+            makeToast(getString(Res.string.syncing))
+            val tracks = withContext(Dispatchers.IO) { fetchTracksForOnlinePlaylist(playlistId).second }
+            if (tracks.isEmpty()) {
+                makeToast(getString(Res.string.error))
+                return@launch
+            }
+            addListToQueue(tracks.toCollection(arrayListOf()))
+        }
+    }
+
     private fun loadPlaylistOrAlbum(index: Int? = null) {
         mediaPlayerHandler.loadPlaylistOrAlbum(index)
     }
@@ -2546,6 +2695,8 @@ class SharedViewModel(
 
     /** "Scroll long text": on unless the user turned it off, so a fresh install keeps scrolling. */
     fun getTitleMarquee(): Flow<Boolean> = dataStoreManager.getString(TITLE_MARQUEE_KEY).map { it != DataStoreManager.FALSE }
+
+    fun getReduceAnimations(): Flow<Boolean> = dataStoreManager.getString(REDUCE_ANIMATIONS_KEY).map { it == DataStoreManager.TRUE }
 
     /** "Liquid glass look": the middle of the slider until the user moves it. */
     fun getLiquidGlassTint(): Flow<Float> = dataStoreManager.getString(LIQUID_GLASS_TINT_KEY).map { it.toLiquidGlassTint() }

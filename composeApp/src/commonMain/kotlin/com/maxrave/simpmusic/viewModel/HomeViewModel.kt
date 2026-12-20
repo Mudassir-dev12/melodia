@@ -9,12 +9,17 @@ import com.maxrave.domain.data.model.home.HomeDataCombine
 import com.maxrave.domain.data.model.home.HomeItem
 import com.maxrave.domain.data.model.home.chart.Chart
 import com.maxrave.domain.data.model.mood.Mood
+import com.maxrave.domain.extension.now
 import com.maxrave.domain.manager.DataStoreManager
 import com.maxrave.domain.manager.DataStoreManager.Values.TRUE
 import com.maxrave.domain.repository.BlockedContentRepository
 import com.maxrave.domain.repository.HomeRepository
+import com.maxrave.domain.repository.SearchRepository
+import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
 import com.maxrave.logger.Logger
+import com.maxrave.simpmusic.feed.LocalFeedEngine
+import com.maxrave.simpmusic.feed.LocalFeedPreferences
 import com.maxrave.simpmusic.viewModel.base.BaseViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -30,9 +35,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import simpmusic.composeapp.generated.resources.Res
 import simpmusic.composeapp.generated.resources.music_video
 import simpmusic.composeapp.generated.resources.new_release
+import simpmusic.composeapp.generated.resources.quick_picks
 import simpmusic.composeapp.generated.resources.song
 import simpmusic.composeapp.generated.resources.view_count
 import com.maxrave.domain.manager.NetworkPrefs
@@ -44,6 +52,8 @@ class HomeViewModel(
     private val dataStoreManager: DataStoreManager,
     private val homeRepository: HomeRepository,
     private val blockedContentRepository: BlockedContentRepository,
+    private val searchRepository: SearchRepository,
+    private val songRepository: SongRepository,
 ) : BaseViewModel() {
     private val _homeItemList: MutableStateFlow<List<HomeItem>> =
         MutableStateFlow(arrayListOf())
@@ -97,6 +107,18 @@ class HomeViewModel(
     private val _homeBackground: MutableStateFlow<String?> = MutableStateFlow(null)
     val homeBackground: StateFlow<String?> = _homeBackground
 
+    private val localFeedEngine = LocalFeedEngine(dataStoreManager, searchRepository, songRepository)
+    private var feedRefreshJob: Job? = null
+
+    private val _feedPreferences = MutableStateFlow<LocalFeedPreferences?>(null)
+    val feedPreferences: StateFlow<LocalFeedPreferences?> = _feedPreferences
+
+    private val _feedOnboardingDone = MutableStateFlow<Boolean?>(null)
+    val feedOnboardingDone: StateFlow<Boolean?> = _feedOnboardingDone
+
+    private val _personalizedShelves = MutableStateFlow<List<HomeItem>>(emptyList())
+    val personalizedShelves: StateFlow<List<HomeItem>> = _personalizedShelves
+
     // Downloaded music only: Home shows its own state instead of the feed.
     private val _offlineOnly = MutableStateFlow(false)
     val offlineOnly: StateFlow<Boolean> = _offlineOnly
@@ -130,6 +152,32 @@ class HomeViewModel(
             blockedContentRepository.blocked.collect { blocked ->
                 _homeItemList.update { it.withoutBlocked(blocked) }
                 _newRelease.update { it.withoutBlocked(blocked) }
+                _personalizedShelves.update { it.withoutBlocked(blocked) }
+            }
+        }
+        viewModelScope.launch {
+            _feedOnboardingDone.value = localFeedEngine.isOnboardingDone()
+            val blocked = blockedContentRepository.blocked.first()
+            val cached = localFeedEngine.loadCachedShelves(blocked)
+            if (cached.isNotEmpty()) {
+                _personalizedShelves.value = cached
+            }
+            dataStoreManager.getString(LocalFeedEngine.FEED_PREFS_KEY).distinctUntilChanged().collectLatest { raw ->
+                val prefs = localFeedEngine.loadPreferences()
+                val previous = _feedPreferences.value
+                _feedPreferences.value = prefs
+                if (prefs != null && !prefs.isEmpty() && (previous != prefs || _personalizedShelves.value.isEmpty())) {
+                    _homeItemList.update { current ->
+                        localFeedEngine.rankYouTubeShelves(
+                            shelves = current,
+                            prefs = prefs,
+                            quickPicksTitle = getString(Res.string.quick_picks),
+                        )
+                    }
+                    refreshPersonalizedFeed(prefs)
+                } else if (raw.isNullOrBlank()) {
+                    _personalizedShelves.value = emptyList()
+                }
             }
         }
         viewModelScope.launch {
@@ -251,7 +299,17 @@ class HomeViewModel(
                     when (home) {
                         is Resource.Success -> {
                             _continuation.value = home.data?.first
-                            _homeItemList.value = home.data?.second ?: listOf()
+                            val rawList = home.data?.second ?: listOf()
+                            _homeItemList.value =
+                                if (params == null) {
+                                    localFeedEngine.rankYouTubeShelves(
+                                        shelves = rawList,
+                                        prefs = _feedPreferences.value,
+                                        quickPicksTitle = getString(Res.string.quick_picks),
+                                    )
+                                } else {
+                                    rawList
+                                }
                             _homeBackground.value = home.data?.third
                         }
 
@@ -390,9 +448,52 @@ class HomeViewModel(
         _params.value = params
     }
 
+    fun saveFeedPreferences(prefs: LocalFeedPreferences) {
+        viewModelScope.launch {
+            localFeedEngine.savePreferences(prefs)
+            _feedPreferences.value = prefs
+            _feedOnboardingDone.value = true
+            _homeItemList.update { current ->
+                localFeedEngine.rankYouTubeShelves(
+                    shelves = current,
+                    prefs = prefs,
+                    quickPicksTitle = getString(Res.string.quick_picks),
+                )
+            }
+            if (!prefs.isEmpty()) {
+                refreshPersonalizedFeed(prefs)
+            } else {
+                _personalizedShelves.value = emptyList()
+            }
+        }
+    }
+
+    fun skipFeedOnboarding() {
+        viewModelScope.launch {
+            localFeedEngine.markOnboardingSkipped()
+            _feedOnboardingDone.value = true
+        }
+    }
+
+    fun refreshPersonalizedFeed(prefsOverride: LocalFeedPreferences? = null) {
+        val prefs = prefsOverride ?: _feedPreferences.value ?: return
+        if (prefs.isEmpty()) return
+        feedRefreshJob?.cancel()
+        feedRefreshJob =
+            viewModelScope.launch {
+                val blocked = blockedContentRepository.blocked.first()
+                val nowMillis = now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+                val shelves = localFeedEngine.generateAndCacheFeed(prefs, blocked, nowMillis)
+                if (shelves.isNotEmpty()) {
+                    _personalizedShelves.value = shelves
+                }
+            }
+    }
+
     override fun onCleared() {
         super.onCleared()
         homeJob?.cancel()
+        feedRefreshJob?.cancel()
     }
 
     companion object {

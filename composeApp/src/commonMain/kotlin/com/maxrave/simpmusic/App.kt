@@ -177,7 +177,10 @@ fun App(
     val intent by viewModel.intent.collectAsStateWithLifecycle()
     val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
 
-    val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val isLiquidGlassEnabledRaw by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val reduceAnimationsPref by viewModel.getReduceAnimations().collectAsStateWithLifecycle(viewModel.isLiteBuild)
+    val reduceAnimations = viewModel.isLiteBuild || reduceAnimationsPref
+    val isLiquidGlassEnabled = if (!reduceAnimations && isLiquidGlassEnabledRaw == TRUE) TRUE else DataStoreManager.FALSE
     val titleMarquee by viewModel.getTitleMarquee().collectAsStateWithLifecycle(true)
     val liquidGlassTint by viewModel.getLiquidGlassTint().collectAsStateWithLifecycle(LiquidGlassLook.DEFAULT)
     // Keyed on the stored value only: the Settings slider writes LiquidGlassLook live while dragged,
@@ -564,9 +567,10 @@ fun App(
         customThemeColor = parseThemeColorHex(customThemeColorHex),
         // The setting governs Desktop too, the same as Android: off, every glass surface draws flat.
         liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
-        titleMarquee = titleMarquee,
+        titleMarquee = titleMarquee && !reduceAnimations,
         systemFont = systemFont,
         textSize = textSize,
+        reduceAnimations = reduceAnimations,
     ) {
         if (!isOfficialBuild) {
             UnofficialBuildScreen()

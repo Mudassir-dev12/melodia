@@ -554,6 +554,7 @@ fun PlaylistFullWidthItems(
             playlistId = menuTarget.id,
             playlistName = menuTarget.title,
             saveAs = menuTarget,
+            allowSaveOnlinePlaylist = true,
             shareCard =
                 ShareCardItem(
                     title = menuTarget.title,

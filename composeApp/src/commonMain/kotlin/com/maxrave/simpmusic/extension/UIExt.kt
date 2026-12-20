@@ -84,6 +84,7 @@ import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.theme.LocalAppColors
+import com.maxrave.simpmusic.ui.theme.LocalReduceAnimations
 import com.maxrave.simpmusic.ui.theme.LocalTitleMarquee
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
@@ -102,6 +103,9 @@ import kotlin.math.sin
 fun Modifier.shimmer(): Modifier =
     composed {
         val appColors = LocalAppColors.current
+        if (LocalReduceAnimations.current) {
+            return@composed background(color = appColors.shimmerBackground)
+        }
         var size by remember {
             mutableStateOf(IntSize.Zero)
         }

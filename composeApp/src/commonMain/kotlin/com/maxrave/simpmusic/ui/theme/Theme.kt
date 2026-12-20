@@ -71,6 +71,9 @@ val LocalIsDarkTheme = staticCompositionLocalOf { true }
  */
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
+/** True when Low-End / Performance Mode is enabled: disables shimmer, marquee, and glass effects. */
+val LocalReduceAnimations = staticCompositionLocalOf { false }
+
 /**
  * Whether long text may scroll ([com.maxrave.simpmusic.extension.titleMarquee]). Provided by
  * [AppTheme] from the "Scroll long text" setting, and by the Desktop mini player window, which sits
@@ -159,6 +162,7 @@ fun AppTheme(
     titleMarquee: Boolean = true,
     systemFont: Boolean = false,
     textSize: TextSize = TextSize.DEFAULT,
+    reduceAnimations: Boolean = false,
     content:
         @Composable()
         () -> Unit,
@@ -217,9 +221,10 @@ fun AppTheme(
                     LocalForcedDarkColorScheme provides forcedDarkScheme,
                     LocalAppColorScheme provides colorScheme,
                     LocalAppIsDark provides isDark,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
-                    LocalTitleMarquee provides titleMarquee,
+                    LocalLiquidGlassEnabled provides (liquidGlassEnabled && !reduceAnimations),
+                    LocalTitleMarquee provides (titleMarquee && !reduceAnimations),
                     LocalIsAmoled provides isAmoled,
+                    LocalReduceAnimations provides reduceAnimations,
                     content = content,
                 )
             },

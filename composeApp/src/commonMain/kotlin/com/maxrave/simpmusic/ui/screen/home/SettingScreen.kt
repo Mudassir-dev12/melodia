@@ -119,9 +119,6 @@ import com.maxrave.domain.repository.ImportProgress
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
-import com.maxrave.simpmusic.expect.AppIconStyle
-import com.maxrave.simpmusic.expect.currentAppIcon
-import com.maxrave.simpmusic.expect.setAppIcon
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.LibrarySyncDialog
 import com.maxrave.simpmusic.expect.ui.LoginSyncDialog
@@ -140,12 +137,15 @@ import com.maxrave.simpmusic.extension.displayString
 import com.maxrave.simpmusic.extension.isTwoLetterCode
 import com.maxrave.simpmusic.extension.isValidProxyHost
 import com.maxrave.simpmusic.extension.titleMarquee
+import com.maxrave.simpmusic.feed.LocalFeedEngine
+import com.maxrave.simpmusic.feed.LocalFeedPreferences
 import com.maxrave.simpmusic.getPlatform
 import com.maxrave.simpmusic.ui.component.ActionButton
 import com.maxrave.simpmusic.ui.component.AmbientThemeGlow
 import com.maxrave.simpmusic.ui.component.BlockedContentSheet
 import com.maxrave.simpmusic.ui.component.CenterLoadingBox
 import com.maxrave.simpmusic.ui.component.EndOfPage
+import com.maxrave.simpmusic.ui.component.FeedPreferencesDialog
 import com.maxrave.simpmusic.ui.component.LoadingDialog
 import com.maxrave.simpmusic.ui.component.LocalSettingSearch
 import com.maxrave.simpmusic.ui.component.LyricsSourcesSheet
@@ -204,6 +204,8 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.format
 import kotlinx.datetime.format.FormatStringsInDatetimeFormats
 import kotlinx.datetime.format.byUnicodePattern
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -211,18 +213,6 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import simpmusic.composeapp.generated.resources.Res
-import simpmusic.composeapp.generated.resources.app_icon_close_warning
-import simpmusic.composeapp.generated.resources.app_icon_liquid_glass
-import simpmusic.composeapp.generated.resources.app_icon_minimalism_dark
-import simpmusic.composeapp.generated.resources.app_icon_minimalism_light
-import simpmusic.composeapp.generated.resources.app_icon_old_school
-import simpmusic.composeapp.generated.resources.app_icon_option_liquid_glass
-import simpmusic.composeapp.generated.resources.app_icon_option_minimalism_dark
-import simpmusic.composeapp.generated.resources.app_icon_option_minimalism_light
-import simpmusic.composeapp.generated.resources.app_icon_option_old_school
-import simpmusic.composeapp.generated.resources.app_icon_option_pixel
-import simpmusic.composeapp.generated.resources.app_icon_pixel
-import simpmusic.composeapp.generated.resources.app_icon_title
 import simpmusic.composeapp.generated.resources.audio_crossfeed
 import simpmusic.composeapp.generated.resources.audio_crossfeed_description
 import simpmusic.composeapp.generated.resources.audio_distortion
@@ -761,6 +751,7 @@ fun SettingScreen(
     val liquidGlassTint by viewModel.liquidGlassTint.collectAsStateWithLifecycle()
     val scrollLongText by viewModel.titleMarquee.collectAsStateWithLifecycle()
     val useSystemFont by viewModel.systemFont.collectAsStateWithLifecycle()
+    val reduceAnimations by viewModel.reduceAnimations.collectAsStateWithLifecycle()
     val textSize by viewModel.textSize.collectAsStateWithLifecycle()
     val animatedLyricsBackground by viewModel.animatedLyricsBackground.collectAsStateWithLifecycle()
     val lyricsBackgroundPulse by viewModel.lyricsBackgroundPulse.collectAsStateWithLifecycle()
@@ -828,6 +819,9 @@ fun SettingScreen(
         mutableStateOf(false)
     }
     var showCloudSyncDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var showFeedPreferencesDialog by rememberSaveable {
         mutableStateOf(false)
     }
     var showChangeEmailDialog by rememberSaveable {
@@ -1000,6 +994,15 @@ fun SettingScreen(
                                 },
                             )
                             SettingItem(
+                                title = "Re-sync Everything",
+                                subtitle = "Force a full re-download of playlists, trims, likes, and history",
+                                onClick = {
+                                    if (!vpsSyncState.isSyncing) {
+                                        viewModel.vpsForceResyncAll()
+                                    }
+                                },
+                            )
+                            SettingItem(
                                 title = "Change Email",
                                 subtitle = vpsSyncState.userEmail,
                                 onClick = { showChangeEmailDialog = true },
@@ -1012,6 +1015,21 @@ fun SettingScreen(
                         }
                     }
                     SettingGroup(title = stringResource(Res.string.user_interface)) {
+                        val savedFeedPrefs =
+                            remember(showFeedPreferencesDialog) {
+                                sharedViewModel.getString(LocalFeedEngine.FEED_PREFS_KEY)?.let { raw ->
+                                    runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<LocalFeedPreferences>(raw) }.getOrNull()
+                                }
+                            }
+                        SettingItem(
+                            title = "Personalize Home Feed",
+                            subtitle =
+                                savedFeedPrefs
+                                    ?.takeUnless { it.isEmpty() }
+                                    ?.let { (it.customQueries + it.selectedGenres + it.selectedMoods).take(3).joinToString(" · ") }
+                                    ?: "Choose genres, moods, and artists stored locally on device",
+                            onClick = { showFeedPreferencesDialog = true },
+                        )
                         val themeModeLabels =
                             listOf(
                                 DataStoreManager.THEME_MODE_SYSTEM to stringResource(Res.string.theme_mode_system),
@@ -1079,59 +1097,6 @@ fun SettingScreen(
                                 )
                             },
                         )
-                        // Android only: the launcher entry is an activity-alias the app switches, and
-                        // Desktop keeps its packaged icon, so there currentAppIcon() is null and the row is gone.
-                        val appIcon = remember { currentAppIcon() }
-                        appIcon?.let { current ->
-                            val appIconOptions =
-                                listOf(
-                                    Triple(AppIconStyle.LIQUID_GLASS, stringResource(Res.string.app_icon_liquid_glass), Res.drawable.app_icon_option_liquid_glass),
-                                    Triple(AppIconStyle.OLD_SCHOOL, stringResource(Res.string.app_icon_old_school), Res.drawable.app_icon_option_old_school),
-                                    Triple(AppIconStyle.MINIMALISM_LIGHT, stringResource(Res.string.app_icon_minimalism_light), Res.drawable.app_icon_option_minimalism_light),
-                                    Triple(AppIconStyle.MINIMALISM_DARK, stringResource(Res.string.app_icon_minimalism_dark), Res.drawable.app_icon_option_minimalism_dark),
-                                    Triple(AppIconStyle.PIXEL, stringResource(Res.string.app_icon_pixel), Res.drawable.app_icon_option_pixel),
-                                )
-                            SettingItem(
-                                title = stringResource(Res.string.app_icon_title),
-                                subtitle = appIconOptions.firstOrNull { it.first == current }?.second ?: "",
-                                onClick = {
-                                    viewModel.setAlertData(
-                                        SettingAlertState(
-                                            title = runBlocking { getString(Res.string.app_icon_title) },
-                                            selectOne =
-                                                SettingAlertState.SelectData(
-                                                    listSelect = appIconOptions.map { (it.first == current) to it.second },
-                                                    icons = appIconOptions.map { it.third },
-                                                ),
-                                            confirm =
-                                                runBlocking { getString(Res.string.change) } to { state ->
-                                                    val selected = state.selectOne?.getSelected()
-                                                    appIconOptions.firstOrNull { it.second == selected }?.first?.let { style ->
-                                                        if (style != current) {
-                                                            // iOS switches the icon in place and shows its own notice: nothing closes.
-                                                            if (getPlatform() == Platform.iOS) setAppIcon(style) else
-                                                            // The switch closes the app, so ask first, as a language change does.
-                                                            viewModel.setBasicAlertData(
-                                                                SettingBasicAlertState(
-                                                                    title = runBlocking { getString(Res.string.warning) },
-                                                                    message = runBlocking { getString(Res.string.app_icon_close_warning) },
-                                                                    confirm =
-                                                                        runBlocking { getString(Res.string.change) } to {
-                                                                            viewModel.setBasicAlertData(null)
-                                                                            setAppIcon(style)
-                                                                        },
-                                                                    dismiss = runBlocking { getString(Res.string.cancel) },
-                                                                ),
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                            dismiss = runBlocking { getString(Res.string.cancel) },
-                                        ),
-                                    )
-                                },
-                            )
-                        }
                         // Hidden outright below Android 12 rather than offered with one option: the Apple
                         // Music treatment IS the blur, and Modifier.blur is a documented no-op there, so
                         // the choice would be between Classic and a broken-looking Classic.
@@ -1316,6 +1281,12 @@ fun SettingScreen(
                             )
                         }
                         SettingItem(
+                            title = "Low-End / Performance Mode",
+                            subtitle = "Disable animations, shimmer loading, and glassmorphism for smoother performance",
+                            smallSubtitle = true,
+                            switch = (reduceAnimations to { viewModel.setReduceAnimations(it) }),
+                        )
+                        SettingItem(
                             title = stringResource(Res.string.enable_liquid_glass_effect),
                             subtitle = stringResource(Res.string.enable_liquid_glass_effect_description),
                             smallSubtitle = true,
@@ -1380,14 +1351,6 @@ fun SettingScreen(
             }
             item(key = "content") {
                 SettingGroup(title = stringResource(Res.string.content)) {
-                    SettingItem(
-                        title = stringResource(Res.string.youtube_account),
-                        subtitle = stringResource(Res.string.manage_your_youtube_accounts),
-                        onClick = {
-                            viewModel.getAllGoogleAccount()
-                            showYouTubeAccountDialog = true
-                        },
-                    )
                     SettingItem(
                         title = stringResource(Res.string.language),
                         subtitle = SUPPORTED_LANGUAGE.getLanguageFromCode(language ?: "en-US"),
@@ -3054,21 +3017,8 @@ fun SettingScreen(
                 SettingGroup(
                     title = stringResource(Res.string.backup),
                     footer = {
-                        val beforeUrl = stringResource(Res.string.import_data_intro).substringBefore("https://www.simpmusic.org/tools")
-                        val afterUrl = stringResource(Res.string.import_data_intro).substringAfter("https://www.simpmusic.org/tools")
                         Text(
-                            buildAnnotatedString {
-                                append(beforeUrl)
-                                withLink(
-                                    LinkAnnotation.Url(
-                                        "https://www.simpmusic.org/tools",
-                                        TextLinkStyles(style = SpanStyle(color = MaterialTheme.colorScheme.primary)),
-                                    ),
-                                ) {
-                                    append("https://www.simpmusic.org/tools")
-                                }
-                                append(afterUrl)
-                            },
+                            text = stringResource(Res.string.import_data_intro),
                             style = typo().bodySmall,
                         )
                     },
@@ -3239,7 +3189,7 @@ fun SettingScreen(
                             if (updateChannel == DataStoreManager.FDROID) {
                                 "F-Droid"
                             } else {
-                                "SimpMusic GitHub Release"
+                                "Melodia GitHub Release"
                             },
                         onClick = {
                             viewModel.setAlertData(
@@ -3250,7 +3200,7 @@ fun SettingScreen(
                                             listSelect =
                                                 listOf(
                                                     (updateChannel == DataStoreManager.FDROID) to "F-Droid",
-                                                    (updateChannel == DataStoreManager.GITHUB) to "SimpMusic GitHub Release",
+                                                    (updateChannel == DataStoreManager.GITHUB) to "Melodia GitHub Release",
                                                 ),
                                         ),
                                     confirm =
@@ -3258,7 +3208,7 @@ fun SettingScreen(
                                             viewModel.setUpdateChannel(
                                                 when (state.selectOne?.getSelected()) {
                                                     "F-Droid" -> DataStoreManager.FDROID
-                                                    "SimpMusic GitHub Release" -> DataStoreManager.GITHUB
+                                                    "Melodia GitHub Release" -> DataStoreManager.GITHUB
                                                     else -> DataStoreManager.GITHUB
                                                 },
                                             )
@@ -3278,23 +3228,6 @@ fun SettingScreen(
                     SettingItem(
                         title = stringResource(Res.string.author),
                         subtitle = stringResource(Res.string.maxrave_dev),
-                        onClick = {
-                            uriHandler.openUri("https://github.com/maxrave-dev")
-                        },
-                    )
-                    SettingItem(
-                        title = stringResource(Res.string.follow_me_on_x),
-                        subtitle = "@maxrave_dev",
-                        onClick = {
-                            uriHandler.openUri("https://x.com/maxrave_dev")
-                        },
-                    )
-                    SettingItem(
-                        title = stringResource(Res.string.developer_blog),
-                        subtitle = stringResource(Res.string.developer_blog_tagline),
-                        onClick = {
-                            uriHandler.openUri("https://www.simpmusic.org/blogs")
-                        },
                     )
                     if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
                         SettingItem(
@@ -3303,13 +3236,6 @@ fun SettingScreen(
                             switch = (blogNotificationEnabled to { viewModel.setBlogNotificationEnabled(it) }),
                         )
                     }
-                    SettingItem(
-                        title = stringResource(Res.string.buy_me_a_coffee),
-                        subtitle = stringResource(Res.string.donation),
-                        onClick = {
-                            uriHandler.openUri("https://github.com/sponsors/maxrave-dev")
-                        },
-                    )
                     SettingItem(
                         title = stringResource(Res.string.third_party_libraries),
                         subtitle = stringResource(Res.string.description_and_licenses),
@@ -3699,7 +3625,12 @@ fun SettingScreen(
                                 email = emailInput,
                                 password = passwordInput,
                                 isRegister = isRegisterMode,
-                                onSuccess = { showCloudSyncDialog = false },
+                                onSuccess = {
+                                    showCloudSyncDialog = false
+                                    if (sharedViewModel.getString(LocalFeedEngine.FEED_ONBOARDING_DONE_KEY) != "true") {
+                                        showFeedPreferencesDialog = true
+                                    }
+                                },
                             )
                         },
                     ) {
@@ -3726,6 +3657,28 @@ fun SettingScreen(
                         Text(stringResource(Res.string.cancel))
                     }
                 }
+            },
+        )
+    }
+
+    if (showFeedPreferencesDialog) {
+        val currentPrefs =
+            remember {
+                sharedViewModel.getString(LocalFeedEngine.FEED_PREFS_KEY)?.let { raw ->
+                    runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<LocalFeedPreferences>(raw) }.getOrNull()
+                }
+            }
+        FeedPreferencesDialog(
+            initialPreferences = currentPrefs,
+            onSave = { prefs ->
+                val encoded = Json { encodeDefaults = true }.encodeToString(prefs)
+                sharedViewModel.putString(LocalFeedEngine.FEED_PREFS_KEY, encoded)
+                sharedViewModel.putString(LocalFeedEngine.FEED_ONBOARDING_DONE_KEY, "true")
+                showFeedPreferencesDialog = false
+            },
+            onSkip = {
+                sharedViewModel.putString(LocalFeedEngine.FEED_ONBOARDING_DONE_KEY, "true")
+                showFeedPreferencesDialog = false
             },
         )
     }
