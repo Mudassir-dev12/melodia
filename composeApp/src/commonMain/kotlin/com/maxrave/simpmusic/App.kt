@@ -101,7 +101,6 @@ import com.maxrave.simpmusic.ui.navigation.destination.player.FullscreenDestinat
 import com.maxrave.simpmusic.ui.navigation.destination.search.SearchDestination
 import com.maxrave.simpmusic.ui.navigation.graph.AppNavigationGraph
 import com.maxrave.simpmusic.ui.screen.MiniPlayer
-import com.maxrave.simpmusic.ui.screen.other.UnofficialBuildScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreen
 import com.maxrave.simpmusic.ui.screen.player.NowPlayingScreenContent
 import com.maxrave.simpmusic.ui.theme.AppTheme
@@ -231,14 +230,13 @@ fun App(
         mutableStateOf(true)
     }
 
-    var shouldShowUpdateDialog by rememberSaveable {
-        mutableStateOf(false)
-    }
+    val melodiaUpdateRelease by viewModel.melodiaUpdateRelease.collectAsStateWithLifecycle()
+    val manualUpdateStatus by viewModel.manualUpdateStatusMessage.collectAsStateWithLifecycle()
 
     // Every dialog this file raises on its own. Home's launch banner waits until none is up; see
     // LocalAppDialogOpen. (The banner waits for a running update check by itself.)
     val appDialogOpen =
-        shouldShowUpdateDialog || showNotificationPermissionDialog ||
+        (melodiaUpdateRelease != null) || showNotificationPermissionDialog ||
             showDesktopNotificationPermissionDialog || sleepTimerState.isDone
 
     // Set by the first press or wheel scroll anywhere in the app this launch, or by opening Now
@@ -286,15 +284,11 @@ fun App(
                 Logger.d("MainActivity", "Discord callback, code present: ${!data.getQueryParameter("code").isNullOrEmpty()}")
                 viewModel.setIntent(null)
                 viewModel.completeDiscordLogin(data.toString())
-            } else if (data.host == "simpmusic.org" || data.scheme == "simpmusic") {
-                // https://simpmusic.org/app/watch?v=VIDEO_ID
-                // https://simpmusic.org/app/playlist?list=PLAYLIST_ID
-                // https://simpmusic.org/app/channel/CHANNEL_ID
+            } else if (data.scheme == "simpmusic") {
                 // simpmusic://watch?v=VIDEO_ID  (host="watch", no path)
                 // simpmusic://playlist?list=PLAYLIST_ID
                 // simpmusic://channel/CHANNEL_ID
                 val segments = data.pathSegments
-                // For simpmusic.org: segments = ["app", "watch"] → appPath = segments[1]
                 // For simpmusic://: host IS the appPath (e.g. host="watch"), segments = []
                 val appPath =
                     if (data.scheme == "simpmusic") {
@@ -302,7 +296,7 @@ fun App(
                     } else {
                         segments.getOrNull(1)
                     }
-                Logger.d("MainActivity", "simpmusic.org deep link, appPath: $appPath")
+                Logger.d("MainActivity", "Melodia deep link, appPath: $appPath")
                 // A path added to the when below must also go into APP_LINK_PATHS in AppLinks.kt.
                 // Some screens exist only with local tracking on or while signed in to YouTube; see
                 // isAppLinkAvailable. Read before setIntent(null): clearing the intent changes this
@@ -489,15 +483,7 @@ fun App(
         }
     }
 
-    LaunchedEffect(updateData) {
-        val response = updateData ?: return@LaunchedEffect
-        // Only a NEWER release is offered. This used to compare the tags for inequality, which told a
-        // build ahead of the latest release (dev, beta) to "update" back down to it, and told every
-        // F-Droid-channel user to update on each launch: that channel's tag carries no leading "v".
-        if (viewModel.showedUpdateDialog && VersionManager.isBehind(response.tagName)) {
-            shouldShowUpdateDialog = true
-        }
-    }
+    // Legacy updateData LaunchedEffect removed; Melodia updater drives melodiaUpdateRelease.
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     LaunchedEffect(navBackStackEntry) {
@@ -572,10 +558,6 @@ fun App(
         textSize = textSize,
         reduceAnimations = reduceAnimations,
     ) {
-        if (!isOfficialBuild) {
-            UnofficialBuildScreen()
-            return@AppTheme
-        }
         // Read inside AppTheme so MaterialTheme reflects the resolved scheme.
         val isLightScheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
@@ -980,24 +962,23 @@ fun App(
                     )
                 }
 
-                if (shouldShowUpdateDialog) {
-                    val response = updateData ?: return@Scaffold
+                melodiaUpdateRelease?.let { release ->
                     AlertDialog(
                         properties =
                             DialogProperties(
-                                dismissOnBackPress = false,
-                                dismissOnClickOutside = false,
+                                dismissOnBackPress = true,
+                                dismissOnClickOutside = true,
                             ),
                         onDismissRequest = {
-                            shouldShowUpdateDialog = false
-                            viewModel.showedUpdateDialog = false
+                            viewModel.dismissUpdateDialog()
                         },
                         confirmButton = {
                             TextButton(
                                 onClick = {
-                                    shouldShowUpdateDialog = false
-                                    viewModel.showedUpdateDialog = false
-                                    openUrl("https://simpmusic.org/download")
+                                    viewModel.dismissUpdateDialog()
+                                    if (release.downloadUrl.isNotBlank()) {
+                                        openUrl(release.downloadUrl)
+                                    }
                                 },
                             ) {
                                 Text(
@@ -1007,16 +988,27 @@ fun App(
                             }
                         },
                         dismissButton = {
-                            TextButton(
-                                onClick = {
-                                    shouldShowUpdateDialog = false
-                                    viewModel.showedUpdateDialog = false
-                                },
-                            ) {
-                                Text(
-                                    stringResource(Res.string.cancel),
-                                    style = typo().bodySmall,
-                                )
+                            Row {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.skipUpdateVersion(release.versionTag)
+                                    },
+                                ) {
+                                    Text(
+                                        "Skip this version",
+                                        style = typo().bodySmall,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        viewModel.dismissUpdateDialog()
+                                    },
+                                ) {
+                                    Text(
+                                        "Later",
+                                        style = typo().bodySmall,
+                                    )
+                                }
                             }
                         },
                         title = {
@@ -1026,80 +1018,43 @@ fun App(
                             )
                         },
                         text = {
-                            val formatted =
-                                response.releaseTime?.let { input ->
-                                    try {
-                                        val instant = kotlin.time.Instant.parse(input)
-                                        val dateTime = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-                                        dateTime.format(
-                                            LocalDateTime.Format {
-                                                day()
-                                                char(' ')
-                                                monthName(MonthNames.ENGLISH_ABBREVIATED)
-                                                char(' ')
-                                                year()
-                                                char(' ')
-                                                hour()
-                                                char(':')
-                                                minute()
-                                                char(':')
-                                                second()
-                                            },
-                                        )
-                                    } catch (e: Exception) {
-                                        stringResource(Res.string.unknown)
-                                    }
-                                } ?: stringResource(Res.string.unknown)
-
-                            val updateMessage =
-                                runBlocking {
-                                    getString(
-                                        Res.string.update_message,
-                                        response.tagName,
-                                        formatted,
-                                        // values-iw/values-in still carry an old %3$s; Compose Resources indexes
-                                        // args without a bounds check, so omitting it crashes the dialog
-                                        "",
-                                    )
-                                }
                             Column(
                                 Modifier
-                                    .heightIn(
-                                        max = 400.dp,
-                                    ).verticalScroll(
-                                        rememberScrollState(),
-                                    ),
+                                    .heightIn(max = 400.dp)
+                                    .verticalScroll(rememberScrollState()),
                             ) {
                                 Text(
-                                    text = updateMessage,
+                                    text = "${release.versionTag} (${release.publishedAt})",
                                     style = typo().labelMedium,
-                                    modifier =
-                                        Modifier.padding(
-                                            vertical = 8.dp,
-                                        ),
                                 )
-                                Markdown(
-                                    response.body,
-                                    typography =
-                                        markdownTypography(
-                                            h1 = typo().labelLarge,
-                                            h2 = typo().labelMedium,
-                                            h3 = typo().labelSmall,
-                                            text = typo().bodySmall,
-                                            bullet = typo().bodySmall,
-                                            paragraph = typo().bodySmall,
-                                            textLink =
-                                                TextLinkStyles(
-                                                    SpanStyle(
-                                                        fontSize = scaledSp(11),
-                                                        fontWeight = FontWeight.Normal,
-                                                        fontFamily = fontFamily(),
-                                                        textDecoration = TextDecoration.Underline,
-                                                    ),
-                                                ),
-                                        ),
-                                )
+                                if (release.releaseNotesPlainText.isNotBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = release.releaseNotesPlainText,
+                                        style = typo().bodySmall,
+                                    )
+                                }
                             }
+                        },
+                    )
+                }
+
+                manualUpdateStatus?.let { statusMessage ->
+                    AlertDialog(
+                        onDismissRequest = { viewModel.clearManualUpdateStatus() },
+                        confirmButton = {
+                            TextButton(onClick = { viewModel.clearManualUpdateStatus() }) {
+                                Text("OK", style = typo().bodySmall)
+                            }
+                        },
+                        title = {
+                            Text(
+                                "Check for updates",
+                                style = typo().labelSmall,
+                            )
+                        },
+                        text = {
+                            Text(statusMessage, style = typo().bodySmall)
                         },
                     )
                 }

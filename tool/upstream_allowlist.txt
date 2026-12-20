@@ -1,0 +1,52 @@
+# Allowlist for tool/check_no_upstream_links.{ps1,sh}
+# Format: regex matching "<repo-relative-path>:<line>"
+# Every entry has a comment explaining why it is allowed.
+
+# License, copyright, legal disclaimer, and audit documentation
+^LICENSE:
+^composeApp/src/commonMain/composeResources/files/legal_disclaimer\.md:
+^composeApp/src/commonMain/composeResources/files/LICENSE\.txt:
+^composeApp/src/commonMain/composeResources/files/aboutlibraries\.json:
+^config/libraries/smarttube\.json:
+^docs/upstream-inventory\.md:
+^README\.md:
+^CLAUDE\.md:
+^changelogs/
+^fastlane/
+^\.claude/
+^tool/
+
+# Internal Kotlin/Java package & import names (Rule 3: keep com.maxrave... internal packages)
+\|\s*(package|import)\s+com\.maxrave
+\|\s*(package|import)\s+org\.simpmusic
+
+# Unchanged Android applicationId / internal resource identifiers (Rule 3)
+^androidApp/build\.gradle\.kts:.*com\.maxrave\.simpmusic
+^androidApp/src/.*com\.maxrave\.simpmusic
+^androidApp/src/main/AndroidManifest\.xml:.*(simpmusic://|Theme\.SimpMusic|SimpMusicApplication|SimpMusicCarAppService|com\.maxrave\.simpmusic)
+^androidApp/src/main/res/values/themes\.xml:
+
+# Legal attribution text required by GPL-3.0 (Section 4.6)
+^composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/CreditScreen\.kt:.*open-source SimpMusic project
+
+# Owner-approved functional upstream-hosted services (Section 3 Decision Table)
+^core/service/lyricsService/src/commonMain/kotlin/org/simpmusic/lyrics/SimpMusicLyrics\.kt:.*api-lyrics\.simpmusic\.org
+^core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic\.kt:.*chart\.simpmusic\.org
+^composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/component/GridLibraryPlaylist\.kt:.*chart\.simpmusic\.org
+^composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/other/SearchScreen\.kt:.*chart\.simpmusic\.org
+^core/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/cipher/FaradayCipherEngine\.kt:.*maxrave-dev/simpmusic-files/main/registry/player_configs\.json
+^core/service/lyricsService/src/androidMain/kotlin/org/simpmusic/lyrics/romanization/KuromojiDictionary\.kt:.*maxrave-dev/simpmusic-files/releases/download/abc/kuromoji-ipadic-0\.9\.0-dict\.tar\.gz
+
+# Pinned upstream-authored dependency coordinates (Section 4.5)
+^gradle/libs\.versions\.toml:.*(maxrave-dev|simpmusic|jitpack)
+^settings\.gradle\.kts:.*jitpack\.io
+^core/service/lyricsService/build\.gradle\.kts:
+
+# Unit test verifying legacy ListenTogether deep-link parser rejects spoofed hosts
+^composeApp/src/jvmTest/kotlin/com/maxrave/simpmusic/utils/ListenTogetherLinkTest\.kt:
+
+# Internal custom deep-link scheme & XML resource key names (non-URL, non-user-visible)
+simpmusic://
+simpmusic_
+Theme\.SimpMusic
+SimpIcons

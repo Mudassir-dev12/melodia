@@ -16,12 +16,7 @@ private val ROOM_CODE = Regex("[A-Za-z0-9]{$ROOM_CODE_LENGTH}")
 private val WHITESPACE = Regex("\\s+")
 
 /**
- * What a room's QR code carries.
- *
- * The custom scheme rather than https://simpmusic.org/app/…: that link only reaches the app once the
- * site serves /.well-known/assetlinks.json without a redirect, and until then a camera app would open
- * a 404 page in the browser. [roomCodeFromText] and the router already accept the https form, so
- * moving to it later changes this one line.
+ * What a room's QR code carries (custom scheme).
  */
 fun listenTogetherLink(roomCode: String): String = "simpmusic://$LISTEN_TOGETHER_APP_PATH?code=$roomCode"
 
@@ -53,7 +48,6 @@ private fun roomCodeFromLink(link: String): String? {
         when {
             scheme == "simpmusic" -> host == LISTEN_TOGETHER_APP_PATH
             scheme != "https" -> false
-            host == "simpmusic.org" || host == "www.simpmusic.org" -> path == listOf("app", LISTEN_TOGETHER_APP_PATH)
             host == "metrolist.cc" || host == "www.metrolist.cc" -> path == listOf("listen")
             else -> false
         }

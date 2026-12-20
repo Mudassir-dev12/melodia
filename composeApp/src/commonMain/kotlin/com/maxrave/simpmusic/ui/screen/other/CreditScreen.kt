@@ -28,7 +28,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +43,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.maxrave.common.MelodiaLinks
 import com.maxrave.domain.extension.now
 import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
@@ -108,11 +112,51 @@ fun CreditScreen(
             fontSize = scaledSp(13),
         )
 
-        // Developer
+        Spacer(modifier = Modifier.height(12.dp))
+
+        MelodiaLinks.sourceRepositoryUrl?.let { repoUrl ->
+            TextButton(onClick = { openUrl(repoUrl) }) {
+                Text("Source code", style = typo().labelLarge)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         Text(
-            text = stringResource(Res.string.maxrave_dev),
-            style = typo().bodyMedium,
+            text =
+                "Legal notices\nMelodia is based on the open-source SimpMusic project. " +
+                    "Original work copyright by its authors, licensed under GPL-3.0. " +
+                    "Melodia is also licensed under GPL-3.0. This is free software with no warranty.",
+            style = typo().bodySmall,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 25.dp),
+            textAlign = TextAlign.Start,
         )
+
+        var showLicense by remember { mutableStateOf(false) }
+        TextButton(onClick = { showLicense = !showLicense }) {
+            Text(
+                if (showLicense) "Hide GPL-3.0 License" else "View GPL-3.0 License",
+                style = typo().labelMedium,
+            )
+        }
+        if (showLicense) {
+            val licenseText by produceState<String?>(null) {
+                value = Res.readBytes("files/LICENSE.txt").decodeToString()
+            }
+            licenseText?.let {
+                Text(
+                    text = it,
+                    style = typo().bodySmall,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 25.dp, vertical = 8.dp),
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(20.dp))
 

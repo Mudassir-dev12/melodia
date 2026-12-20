@@ -25,21 +25,13 @@ jobs:
           distribution: "microsoft"
           cache: 'gradle'
 
-      - name: Update Sentry Secrets
-        env:
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: |
-          echo 'SENTRY_DSN=${{ secrets.SENTRY_DSN }}' > ./local.properties
-          echo "SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}" >> ./local.properties
-
       - name: Update Last.fm secrets
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
           DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
         run: |
-          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" >> ./local.properties
+          echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > ./local.properties
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> ./local.properties
           echo "DISCORD_CLIENT_ID=${{ secrets.DISCORD_CLIENT_ID }}" >> ./local.properties
 
@@ -160,19 +152,13 @@ jobs:
           echo "" >> ./gradle.properties
           echo "isFullBuild=true" >> ./gradle.properties
 
-      - name: Update Sentry Secrets
-        env:
-          SENTRY_DSN_IOS: ${{ secrets.SENTRY_DSN_IOS }}
-        run: |
-          echo "SENTRY_DSN_IOS=$SENTRY_DSN_IOS" > ./local.properties
-
       - name: Update Last.fm secrets
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
           DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
         run: |
-          echo "LASTFM_API_KEY=$LASTFM_API_KEY" >> ./local.properties
+          echo "LASTFM_API_KEY=$LASTFM_API_KEY" > ./local.properties
           echo "LASTFM_SECRET=$LASTFM_SECRET" >> ./local.properties
           echo "DISCORD_CLIENT_ID=$DISCORD_CLIENT_ID" >> ./local.properties
 

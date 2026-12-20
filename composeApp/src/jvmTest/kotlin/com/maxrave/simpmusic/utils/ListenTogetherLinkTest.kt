@@ -23,22 +23,21 @@ class ListenTogetherLinkTest {
 
     @Test
     fun acceptsTheLinksThatCanCarryARoom() {
-        assertEquals("ABCD1234", roomCodeFromText("https://simpmusic.org/app/listen-together?code=abcd1234"))
-        assertEquals("ABCD1234", roomCodeFromText("https://www.simpmusic.org/app/listen-together?code=ABCD1234"))
+        assertEquals("ABCD1234", roomCodeFromText("simpmusic://listen-together?code=abcd1234"))
         assertEquals("ABCD1234", roomCodeFromText("https://metrolist.cc/listen?code=ABCD1234"))
     }
 
     @Test
     fun findsTheLinkInsideTheShareMessage() {
-        val message = "Join my SimpMusic room with code ABCD1234\n${listenTogetherLink("ABCD1234")}"
+        val message = "Join my Melodia room with code ABCD1234\n${listenTogetherLink("ABCD1234")}"
         assertEquals("ABCD1234", roomCodeFromText(message))
     }
 
     @Test
     fun refusesOtherHostsAndPaths() {
-        assertNull(roomCodeFromText("https://simpmusic.org.evil.example/app/listen-together?code=ABCD1234"))
+        assertNull(roomCodeFromText("https://metrolist.cc.evil.example/listen?code=ABCD1234"))
         assertNull(roomCodeFromText("https://evil.example/listen?code=ABCD1234"))
-        assertNull(roomCodeFromText("https://simpmusic.org/app/watch?code=ABCD1234"))
+        assertNull(roomCodeFromText("https://metrolist.cc/watch?code=ABCD1234"))
         assertNull(roomCodeFromText("http://metrolist.cc/listen?code=ABCD1234"))
         assertNull(roomCodeFromText("simpmusic://watch?code=ABCD1234"))
         assertNull(roomCodeFromText("wordbyword://listen-together?code=ABCD1234"))

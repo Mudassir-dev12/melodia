@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicReference
  * - simpmusic://playlist?list=PLAYLIST_ID   (direct scheme)
  * - simpmusic://channel/CHANNEL_ID          (direct scheme)
  * - simpmusic://album?id=ALBUM_ID           (direct scheme)
- * - https://simpmusic.org/app/...            (web URL passed via args)
  */
 object DesktopDeepLinkHandler {
     private const val TAG = "DesktopDeepLinkHandler"
@@ -101,10 +100,9 @@ object DesktopDeepLinkHandler {
      *    → Extract the `url` param and use it as intent data
      *
      * 2. simpmusic://watch?v=xxx, simpmusic://playlist?list=xxx, etc.
-     *    → Convert to https://simpmusic.org/app/watch?v=xxx format
-     *      so App.kt handles it uniformly via the simpmusic.org branch
+     *    → Pass through directly so App.kt handles the simpmusic:// custom scheme
      *
-     * 3. https://simpmusic.org/app/... or YouTube URLs
+     * 3. YouTube URLs
      *    → Pass through as-is
      */
     private fun parseToIntent(uri: String): GenericIntent {
@@ -128,27 +126,13 @@ object DesktopDeepLinkHandler {
             // redirect, which App.kt matches on this exact scheme and host, not a page to open.
             parsed.scheme == "simpmusic" && parsed.host == "discord-auth" -> parsed
 
-            // simpmusic://watch?v=xxx → https://simpmusic.org/app/watch?v=xxx
-            // simpmusic://playlist?list=xxx → https://simpmusic.org/app/playlist?list=xxx
-            // simpmusic://channel/UCxxx → https://simpmusic.org/app/channel/UCxxx
-            // simpmusic://album?id=xxx → https://simpmusic.org/app/album?id=xxx
-            parsed.scheme == "simpmusic" && parsed.host != null -> {
-                val host = parsed.host!!
-                val query = parsed.query?.let { "?$it" } ?: ""
-                val pathSuffix = parsed.pathSegments.joinToString("/").let {
-                    if (it.isNotEmpty()) "/$it" else ""
-                }
-                val convertedUrl = "https://simpmusic.org/app/$host$pathSuffix$query"
-                Logger.d(TAG, "Converted simpmusic:// to: $convertedUrl")
-                Uri.parse(convertedUrl)
-            }
+            // simpmusic://watch?v=xxx, playlist, channel, album → pass through directly to App.kt
+            parsed.scheme == "simpmusic" && parsed.host != null -> parsed
 
-            // wordbyword://lastfm-auth?token=xxx → pass through untouched. It must NOT be rewritten
-            // to simpmusic.org like the branch above does: App.kt matches on this exact scheme to
-            // read the Last.fm request token.
+            // wordbyword://lastfm-auth?token=xxx → pass through untouched
             parsed.scheme == "wordbyword" -> parsed
 
-            // https://simpmusic.org/app/... or YouTube URLs → pass through
+            // YouTube URLs → pass through
             else -> parsed
         }
 

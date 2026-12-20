@@ -90,6 +90,12 @@ import com.maxrave.simpmusic.expect.getDownloadFolderPath
 import com.maxrave.simpmusic.expect.isOnUnmeteredNetwork
 import com.maxrave.simpmusic.expect.ui.toByteArray
 import com.maxrave.simpmusic.getPlatform
+import com.maxrave.simpmusic.update.MelodiaGitHubUpdateSource
+import com.maxrave.simpmusic.update.MelodiaReleaseInfo
+import com.maxrave.simpmusic.update.MelodiaUpdateManager
+import com.maxrave.simpmusic.update.UpdateCheckResult
+import com.maxrave.ktorext.getEngine
+import io.ktor.client.HttpClient
 import com.maxrave.simpmusic.ui.theme.TEXT_SIZE_KEY
 import com.maxrave.simpmusic.ui.theme.TextSize
 import com.maxrave.simpmusic.ui.theme.toTextSize
@@ -1801,75 +1807,83 @@ class SharedViewModel(
     private var _updateResponse = MutableStateFlow<UpdateData?>(null)
     val updateResponse: StateFlow<UpdateData?> = _updateResponse
 
-    fun checkForUpdate() {
-        // Raised before the coroutine starts, so Home's launch banner, which reads it right after
-        // startup, can never miss a check that is already under way but not yet marked.
+    private val _melodiaUpdateRelease = MutableStateFlow<MelodiaReleaseInfo?>(null)
+    val melodiaUpdateRelease: StateFlow<MelodiaReleaseInfo?> = _melodiaUpdateRelease.asStateFlow()
+
+    private val _manualUpdateStatusMessage = MutableStateFlow<String?>(null)
+    val manualUpdateStatusMessage: StateFlow<String?> = _manualUpdateStatusMessage.asStateFlow()
+
+    private val melodiaUpdateClient by lazy { HttpClient(getEngine()) }
+    private val melodiaUpdateManager by lazy {
+        MelodiaUpdateManager(
+            updateSource = MelodiaGitHubUpdateSource(melodiaUpdateClient),
+            currentVersionProvider = { VersionManager.getVersionName() },
+            clockMillis = { com.maxrave.simpmusic.extension.currentTimeMillisNow() },
+        )
+    }
+
+    fun dismissUpdateDialog() {
+        _melodiaUpdateRelease.value = null
+        showedUpdateDialog = false
+    }
+
+    fun clearManualUpdateStatus() {
+        _manualUpdateStatusMessage.value = null
+    }
+
+    fun skipUpdateVersion(versionTag: String) {
+        _melodiaUpdateRelease.value = null
+        showedUpdateDialog = false
+        viewModelScope.launch {
+            dataStoreManager.putString(MELODIA_SKIPPED_UPDATE_KEY, versionTag)
+        }
+    }
+
+    fun checkForUpdate(manual: Boolean = false) {
         _isCheckingUpdate.value = true
         viewModelScope.launch {
-            val updateChannel = dataStoreManager.updateChannel.first()
-            dataStoreManager.putString(
-                "CheckForUpdateAt",
-                com.maxrave.simpmusic.extension.currentTimeMillisNow().toString(),
-            )
-            if (updateChannel == DataStoreManager.GITHUB) {
-                updateRepository.checkForGithubReleaseUpdate().collectLatest { response ->
-                    val data = response.data
-                    when (response) {
-                        is Resource.Success if (data != null) -> {
-                            _updateResponse.value = data
-                            showedUpdateDialog = true
-                        }
-
-                        else -> {
-                            log("Check for update error: ${response.message}", LogLevel.WARN)
-                        }
-                    }
-                    _isCheckingUpdate.value = false
+            val autoEnabled = dataStoreManager.autoCheckForUpdates.first() == TRUE
+            val lastCheckedMs = dataStoreManager.getString(MELODIA_LAST_UPDATE_CHECK_KEY).first()?.toLongOrNull() ?: 0L
+            val skippedVersion = dataStoreManager.getString(MELODIA_SKIPPED_UPDATE_KEY).first()
+            val result =
+                melodiaUpdateManager.check(
+                    manual = manual,
+                    autoUpdateEnabled = autoEnabled,
+                    lastCheckedEpochMs = lastCheckedMs,
+                    skippedVersion = skippedVersion,
+                    onCheckedTimestamp = { ts ->
+                        dataStoreManager.putString(MELODIA_LAST_UPDATE_CHECK_KEY, ts.toString())
+                        dataStoreManager.putString("CheckForUpdateAt", ts.toString())
+                    },
+                )
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _melodiaUpdateRelease.value = result.release
+                    showedUpdateDialog = true
                 }
-            } else if (updateChannel == DataStoreManager.FDROID) {
-                updateRepository.checkForFdroidUpdate().collectLatest { response ->
-                    val data = response.data
-                    when (response) {
-                        is Resource.Success if (data != null) -> {
-                            _updateResponse.value = data
-                            showedUpdateDialog = true
-                        }
-
-                        else -> {
-                            log("Check for update error: ${response.message}", LogLevel.WARN)
-                        }
+                UpdateCheckResult.UpToDate,
+                UpdateCheckResult.Skipped -> {
+                    if (manual) {
+                        _manualUpdateStatusMessage.value = "You're already on the latest version of Melodia."
                     }
-                    _isCheckingUpdate.value = false
                 }
+                is UpdateCheckResult.Error -> {
+                    log("Melodia update check error: ${result.reason}", LogLevel.WARN)
+                    if (manual) {
+                        _manualUpdateStatusMessage.value = "Could not check for updates right now. Please try again later."
+                    }
+                }
+                UpdateCheckResult.Throttled,
+                UpdateCheckResult.Disabled -> Unit
             }
         }.invokeOnCompletion {
-            // Also for a channel neither branch handles, and for a check that throws: the launch
-            // banner waits for this flag, so it must never stay raised.
             _isCheckingUpdate.value = false
         }
     }
 
-    /**
-     * [signingCerts]: SHA-256 hex of each certificate this APK is signed with. A failed fetch leaves
-     * the app usable — it plays offline, and an unknown answer must not lock out our own users.
-     */
-    fun checkOfficialBuild(
-        packageName: String,
-        signingCerts: List<String>,
-    ) {
-        if (packageName !in Config.OFFICIAL_PACKAGE_NAMES) {
-            _isOfficialBuild.value = false
-            return
-        }
-        viewModelScope.launch {
-            updateRepository.getFdroidSigningKeys().collect { response ->
-                val keys = response.data
-                // No certificate read at all is an unknown answer, and unknown never blocks.
-                if (response is Resource.Success && keys != null && signingCerts.isNotEmpty() && keys.none { it in signingCerts }) {
-                    _isOfficialBuild.value = false
-                }
-            }
-        }
+    companion object {
+        private const val MELODIA_LAST_UPDATE_CHECK_KEY = "melodia_last_update_check_ms"
+        private const val MELODIA_SKIPPED_UPDATE_KEY = "melodia_skipped_update_version"
     }
 
     fun stopPlayer() {

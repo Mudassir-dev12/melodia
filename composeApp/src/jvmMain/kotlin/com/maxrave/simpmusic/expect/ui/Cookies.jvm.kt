@@ -56,23 +56,11 @@ actual fun PlatformWebView(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                stringResource(Res.string.desktop_webview_description),
+                "Sign in using the browser window or paste your account cookies in Settings.",
                 style = typo().labelMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center
             )
-            Button(
-                onClick = {
-                    openUrl("https://www.simpmusic.org/blogs/en/how-to-log-in-on-desktop-app")
-                },
-            ) {
-                Text(
-                    stringResource(Res.string.open_blog_post),
-                    style = typo().labelMedium,
-                    color = Color.DarkGray,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
         aboveContent()
     }
@@ -92,23 +80,11 @@ actual fun DiscordWebView(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                stringResource(Res.string.desktop_webview_description),
+                "Sign in using Discord OAuth in the browser.",
                 style = typo().labelMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center
             )
-            Button(
-                onClick = {
-                    openUrl("https://www.simpmusic.org/blogs/en/how-to-log-in-to-Discord-on-desktop-app")
-                },
-            ) {
-                Text(
-                    stringResource(Res.string.open_blog_post),
-                    style = typo().labelMedium,
-                    color = Color.DarkGray,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
         aboveContent()
     }

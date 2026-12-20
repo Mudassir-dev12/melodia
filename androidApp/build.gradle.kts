@@ -9,7 +9,6 @@ val isFullBuild: Boolean =
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.sentry.gradle)
     alias(libs.plugins.compose.compiler)
 }
 
@@ -198,99 +197,5 @@ dependencies {
     // The blog feed check goes through the app's network settings (getEngine).
     implementation(projects.ktorExt)
 
-    if (isFullBuild) {
-        implementation(projects.crashlytics)
-    } else {
-        implementation(projects.crashlyticsEmpty)
-    }
-}
-
-sentry {
-    org.set("simpmusic")
-    projectName.set("android")
-    ignoredFlavors.set(setOf("foss", "lite"))
-    ignoredBuildTypes.set(setOf("debug"))
-    autoInstallation.enabled = false
-    if (isFullBuild) {
-        val token =
-            try {
-                println("Full build detected, enabling Sentry Auth Token")
-                val properties = Properties()
-                properties.load(rootProject.file("local.properties").inputStream())
-                properties.getProperty("SENTRY_AUTH_TOKEN")
-            } catch (e: Exception) {
-                println("Failed to load SENTRY_AUTH_TOKEN from local.properties: ${e.message}")
-                null
-            }
-        authToken.set(token ?: "")
-        includeProguardMapping.set(true)
-        // Pull requests from forks get no secrets: build without uploading instead of failing on a 401.
-        autoUploadProguardMapping.set(!token.isNullOrBlank())
-    } else {
-        includeProguardMapping.set(false)
-        autoUploadProguardMapping.set(false)
-        uploadNativeSymbols.set(false)
-        includeDependenciesReport.set(false)
-        includeSourceContext.set(false)
-        includeNativeSources.set(false)
-        // FOSS ships no Sentry SDK: injected AppStartMetrics calls crash it at launch.
-        tracingInstrumentation.enabled.set(false)
-    }
-    telemetry.set(false)
-}
-
-if (!isFullBuild) {
-    abstract class CleanSentryMetaTask : DefaultTask() {
-        @get:InputFiles
-        abstract val assetDirectories: ConfigurableFileCollection
-
-        @get:Internal
-        abstract val buildDirectory: DirectoryProperty
-
-        @TaskAction
-        fun execute() {
-            assetDirectories.forEach { assetDir ->
-                val sentryFile = File(assetDir, "sentry-debug-meta.properties")
-                if (sentryFile.exists()) {
-                    sentryFile.delete()
-                    println("Deleted: ${sentryFile.absolutePath}")
-                }
-            }
-
-            val dirName = "release/mergeReleaseAssets"
-            val injectDirName = "release/injectSentryDebugMetaPropertiesIntoAssetsRelease"
-            println("Cleaning Sentry meta files in build directories")
-            println("Build directory: ${buildDirectory.asFile.get().absolutePath}")
-
-            val buildAssetsDir = File(buildDirectory.asFile.get(), "intermediates/assets/$dirName")
-            println("Checking directory buildAssetsDir: ${buildAssetsDir.absolutePath}")
-            val sentryFile = File(buildAssetsDir, "sentry-debug-meta.properties")
-            if (sentryFile.exists()) {
-                sentryFile.delete()
-                println("Deleted: ${sentryFile.absolutePath}")
-            }
-
-            val injectBuildAssetsDir = File(buildDirectory.asFile.get(), "intermediates/assets/$injectDirName")
-            println("Checking directory injectBuildAssetsDir: ${injectBuildAssetsDir.absolutePath}")
-            val injectSentryFile = File(injectBuildAssetsDir, "sentry-debug-meta.properties")
-            if (injectSentryFile.exists()) {
-                injectSentryFile.delete()
-                println("Deleted: ${injectSentryFile.absolutePath}")
-                val sentryFile = File(injectBuildAssetsDir, "sentry-debug-meta.properties")
-                sentryFile.writeText("")
-                println("✓ Overwritten: ${sentryFile.absolutePath}")
-            }
-        }
-    }
-
-    val cleanSentryMetaTask =
-        tasks.register<CleanSentryMetaTask>("cleanSentryMetaForRelease") {
-            assetDirectories.from(android.sourceSets.flatMap { it.assets.directories })
-            buildDirectory.set(layout.buildDirectory)
-        }
-    // Lazy on purpose: whenTaskAdded creates every task as it is registered, and AGP 9.5.0's
-    // Compose Preview task throws while it is created unless unit tests include Android resources.
-    tasks.named { it.contains("injectSentryDebugMetaPropertiesIntoAssetsRelease") }.configureEach {
-        finalizedBy(cleanSentryMetaTask)
-    }
+    implementation(projects.crashlyticsEmpty)
 }

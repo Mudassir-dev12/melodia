@@ -197,7 +197,7 @@ kotlin {
         findByName("iosMain")?.dependencies {
             implementation("io.coil-kt.coil3:coil-network-ktor3:${libs.versions.coil3.get()}")
             implementation(libs.ktor.client.darwin)
-            // Crash reporting with its own DSN (SENTRY_DSN_IOS); iOS has no FOSS build to keep it out of.
+            // iOS crash reporting disabled for Melodia.
             implementation(libs.sentry.kmp)
         }
         commonTest.dependencies {
@@ -863,21 +863,13 @@ buildkonfig {
         buildConfigField(STRING, "versionName", versionName)
         buildConfigField(INT, "versionCode", "$versionCode")
 
+        // Upstream Sentry telemetry disabled across all Melodia builds.
+        buildConfigField(STRING, "sentryDsn", "")
+        buildConfigField(STRING, "sentryDsnIos", "")
         if (isFullBuild) {
             try {
-                println("Full build detected, enabling Sentry DSN")
                 val properties = Properties()
                 properties.load(rootProject.file("local.properties").inputStream())
-                buildConfigField(
-                    STRING,
-                    "sentryDsn",
-                    properties.getProperty("SENTRY_DSN") ?: "",
-                )
-                buildConfigField(
-                    STRING,
-                    "sentryDsnIos",
-                    properties.getProperty("SENTRY_DSN_IOS") ?: "",
-                )
                 buildConfigField(
                     STRING,
                     "lastfmApiKey",
@@ -895,15 +887,11 @@ buildkonfig {
                 )
             } catch (e: Exception) {
                 println("Failed to load secrets from local.properties: ${e.message}")
-                buildConfigField(STRING, "sentryDsn", "")
-                buildConfigField(STRING, "sentryDsnIos", "")
                 buildConfigField(STRING, "lastfmApiKey", "")
                 buildConfigField(STRING, "lastfmSecret", "")
                 buildConfigField(STRING, "discordClientId", "")
             }
         } else {
-            buildConfigField(STRING, "sentryDsn", "")
-            buildConfigField(STRING, "sentryDsnIos", "")
             // A FOSS build ships no Last.fm credentials, so `isLastfmAvailable()` stays false and
             // the feature hides itself. The stub module is linked in this flavour anyway.
             buildConfigField(STRING, "lastfmApiKey", "")

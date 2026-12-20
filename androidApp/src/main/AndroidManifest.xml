@@ -159,19 +159,7 @@
                 <data android:scheme="vnd.youtube.launch" />
             </intent-filter>
 
-            <!-- SimpMusic deep link filter (https) -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="https" />
-                <data android:host="simpmusic.org" />
-                <data android:pathPrefix="/app/" />
-            </intent-filter>
-
-            <!-- SimpMusic deep link filter (custom scheme) -->
+            <!-- Melodia custom scheme deep link filter -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -303,11 +291,6 @@
                 <category android:name="androidx.car.app.category.MEDIA" />
             </intent-filter>
         </service>
-
-
-        <meta-data
-            android:name="io.sentry.auto-init"
-            android:value="false" />
 
         <!-- Quick Settings tile: a shortcut to the song recognition sheet (simpmusic://recognize). -->
         <service

@@ -105,6 +105,7 @@ import coil3.request.crossfade
 import com.eygraber.uri.toKmpUri
 import com.maxrave.common.ITAG
 import com.maxrave.common.LIMIT_CACHE_SIZE
+import com.maxrave.common.MelodiaLinks
 import com.maxrave.common.QUALITY
 import com.maxrave.common.SUPPORTED_LANGUAGE
 import com.maxrave.common.SUPPORTED_LOCATION
@@ -119,6 +120,7 @@ import com.maxrave.domain.repository.ImportProgress
 import com.maxrave.domain.utils.LocalResource
 import com.maxrave.logger.Logger
 import com.maxrave.simpmusic.Platform
+import com.maxrave.simpmusic.expect.openUrl
 import com.maxrave.simpmusic.expect.ui.DesktopMiniPlayerClearance
 import com.maxrave.simpmusic.expect.ui.LibrarySyncDialog
 import com.maxrave.simpmusic.expect.ui.LoginSyncDialog
@@ -3175,67 +3177,38 @@ fun SettingScreen(
                         subtitle = stringResource(Res.string.auto_check_for_update_description),
                         switch = (autoCheckUpdate to { viewModel.setAutoCheckUpdate(it) }),
                     )
-                    // Only builds that can report have the switch: FOSS installs no sink.
-                    if (Telemetry.isAvailable) {
-                        SettingItem(
-                            title = stringResource(Res.string.usage_statistics),
-                            subtitle = stringResource(Res.string.usage_statistics_description),
-                            switch = (usageStatistics to { viewModel.setUsageStatistics(it) }),
-                        )
-                    }
-                    SettingItem(
-                        title = stringResource(Res.string.update_channel),
-                        subtitle =
-                            if (updateChannel == DataStoreManager.FDROID) {
-                                "F-Droid"
-                            } else {
-                                "Melodia GitHub Release"
-                            },
-                        onClick = {
-                            viewModel.setAlertData(
-                                SettingAlertState(
-                                    title = runBlocking { getString(Res.string.update_channel) },
-                                    selectOne =
-                                        SettingAlertState.SelectData(
-                                            listSelect =
-                                                listOf(
-                                                    (updateChannel == DataStoreManager.FDROID) to "F-Droid",
-                                                    (updateChannel == DataStoreManager.GITHUB) to "Melodia GitHub Release",
-                                                ),
-                                        ),
-                                    confirm =
-                                        runBlocking { getString(Res.string.change) } to { state ->
-                                            viewModel.setUpdateChannel(
-                                                when (state.selectOne?.getSelected()) {
-                                                    "F-Droid" -> DataStoreManager.FDROID
-                                                    "Melodia GitHub Release" -> DataStoreManager.GITHUB
-                                                    else -> DataStoreManager.GITHUB
-                                                },
-                                            )
-                                        },
-                                    dismiss = runBlocking { getString(Res.string.cancel) },
-                                ),
-                            )
-                        },
-                    )
                     SettingItem(
                         title = stringResource(Res.string.check_for_update),
                         subtitle = checkForUpdateSubtitle,
                         onClick = {
-                            sharedViewModel.checkForUpdate()
+                            sharedViewModel.checkForUpdate(manual = true)
                         },
                     )
-                    SettingItem(
-                        title = stringResource(Res.string.author),
-                        subtitle = stringResource(Res.string.maxrave_dev),
-                    )
-                    if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
+                    MelodiaLinks.sourceRepositoryUrl?.let { repoUrl ->
                         SettingItem(
-                            title = stringResource(Res.string.blog_notification_title),
-                            subtitle = stringResource(Res.string.blog_notification_description),
-                            switch = (blogNotificationEnabled to { viewModel.setBlogNotificationEnabled(it) }),
+                            title = "Source code",
+                            subtitle = repoUrl,
+                            onClick = {
+                                openUrl(repoUrl)
+                            },
                         )
                     }
+                    MelodiaLinks.issueTrackerUrl?.let { issuesUrl ->
+                        SettingItem(
+                            title = "Report an issue",
+                            subtitle = issuesUrl,
+                            onClick = {
+                                openUrl(issuesUrl)
+                            },
+                        )
+                    }
+                    SettingItem(
+                        title = "Legal notices and licenses",
+                        subtitle = "GPL-3.0 attribution & license text",
+                        onClick = {
+                            navController.navigate(CreditDestination)
+                        },
+                    )
                     SettingItem(
                         title = stringResource(Res.string.third_party_libraries),
                         subtitle = stringResource(Res.string.description_and_licenses),

@@ -59,6 +59,21 @@ This project follows Clean Architecture and MVVM in UI modules.
   <img src="asset/dependencies_graph.svg" width="800" />
 </p>
 
+## Upstream Guard Check
+
+Do not merge from upstream; run the guard check before every release to verify no upstream links, update channels, or telemetry references have returned:
+
+```powershell
+.\tool\check_no_upstream_links.ps1
+```
+
+Linux / macOS:
+```bash
+./tool/check_no_upstream_links.sh
+```
+
+See [docs/upstream-inventory.md](docs/upstream-inventory.md) for the full audit and functional-services decision table.
+
 ## Legal & License
 
 Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) and [legal_disclaimer.md](composeApp/src/commonMain/composeResources/files/legal_disclaimer.md).
