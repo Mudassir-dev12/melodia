@@ -114,6 +114,12 @@ class SimpMusicApplication :
 
         AnnouncementWorker.schedule(this)
         UpdateCheckWorker.schedule(this)
+        applicationScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                AnnouncementWorker.checkNow(this@SimpMusicApplication)
+            }
+        }
 
         CaocConfig.Builder
             .create()

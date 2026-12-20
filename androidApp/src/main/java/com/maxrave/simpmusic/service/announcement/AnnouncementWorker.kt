@@ -138,22 +138,31 @@ class AnnouncementWorker(
     }
 
     companion object {
-        fun schedule(context: Context) {
+        fun checkNow(context: Context) {
             val constraints =
                 Constraints
                     .Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
 
-            val wm = WorkManager.getInstance(context)
-            wm.enqueueUniqueWork(
+            WorkManager.getInstance(context).enqueueUniqueWork(
                 IMMEDIATE_WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<AnnouncementWorker>()
                     .setConstraints(constraints)
                     .build(),
             )
-            wm.enqueueUniquePeriodicWork(
+        }
+
+        fun schedule(context: Context) {
+            checkNow(context)
+            val constraints =
+                Constraints
+                    .Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<AnnouncementWorker>(15, TimeUnit.MINUTES)
