@@ -494,7 +494,7 @@ fun App(
         mutableStateOf("")
     }
 
-    LaunchedEffect(updateData) {
+    LaunchedEffect(updateData, viewModel.showedUpdateDialog) {
         val response = updateData ?: return@LaunchedEffect
         // Only a NEWER release is offered. This used to compare the tags for inequality, which told a
         // build ahead of the latest release (dev, beta) to "update" back down to it, and told every

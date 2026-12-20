@@ -1824,8 +1824,8 @@ class SharedViewModel(
                     val data = response.data
                     when (response) {
                         is Resource.Success if (data != null) -> {
-                            _updateResponse.value = data
                             showedUpdateDialog = true
+                            _updateResponse.value = data
                         }
 
                         else -> {
@@ -1839,8 +1839,8 @@ class SharedViewModel(
                     val data = response.data
                     when (response) {
                         is Resource.Success if (data != null) -> {
-                            _updateResponse.value = data
                             showedUpdateDialog = true
+                            _updateResponse.value = data
                         }
 
                         else -> {
