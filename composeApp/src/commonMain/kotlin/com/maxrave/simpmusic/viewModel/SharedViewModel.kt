@@ -1849,6 +1849,7 @@ class SharedViewModel(
 
     fun checkForUpdate(manual: Boolean = false) {
         _isCheckingUpdate.value = true
+        _updateResponse.value = null
         viewModelScope.launch {
             val autoEnabled = dataStoreManager.autoCheckForUpdates.first() == TRUE
             val lastCheckedMs = dataStoreManager.getString(MELODIA_LAST_UPDATE_CHECK_KEY).first()?.toLongOrNull() ?: 0L
