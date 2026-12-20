@@ -1813,6 +1813,7 @@ class SharedViewModel(
         // Raised before the coroutine starts, so Home's launch banner, which reads it right after
         // startup, can never miss a check that is already under way but not yet marked.
         _isCheckingUpdate.value = true
+        _updateResponse.value = null
         viewModelScope.launch {
             val updateChannel = dataStoreManager.updateChannel.first()
             dataStoreManager.putString(
