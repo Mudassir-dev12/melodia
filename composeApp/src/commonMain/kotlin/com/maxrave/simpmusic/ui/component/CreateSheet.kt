@@ -56,6 +56,7 @@ import com.maxrave.simpmusic.ui.icon.Settings
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.navigation.destination.home.ListenTogetherDestination
 import com.maxrave.simpmusic.ui.navigation.destination.home.RadioBuilderDestination
+import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
 import com.maxrave.simpmusic.ui.theme.LocalLiquidGlassEnabled
 import com.maxrave.simpmusic.ui.theme.typo
 import com.maxrave.simpmusic.viewModel.SharedViewModel
@@ -95,6 +96,7 @@ fun CreateActions(
     val room by koinInject<ListenTogetherRepository>().room.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
     var showPlaylistName by remember { mutableStateOf(false) }
+    var showImportSpotify by remember { mutableStateOf(false) }
     val tint = MaterialTheme.colorScheme.onBackground
 
     val createButton: @Composable () -> Unit = {
@@ -161,6 +163,10 @@ fun CreateActions(
                 showCreate = false
                 showPlaylistName = true
             },
+            onImportSpotify = {
+                showCreate = false
+                showImportSpotify = true
+            },
             onRadio = {
                 showCreate = false
                 navController.navigate(RadioBuilderDestination)
@@ -175,6 +181,18 @@ fun CreateActions(
         CreateLocalPlaylistSheet(
             onDismiss = { showPlaylistName = false },
             onCreate = sharedViewModel::createLocalPlaylist,
+            onImportSpotify = {
+                showPlaylistName = false
+                showImportSpotify = true
+            },
+        )
+    }
+    if (showImportSpotify) {
+        ImportSpotifyPlaylistSheet(
+            onDismiss = { showImportSpotify = false },
+            onOpenPlaylist = { id ->
+                navController.navigate(LocalPlaylistDestination(id))
+            },
         )
     }
 }
@@ -185,6 +203,7 @@ private fun CreateSheet(
     liveRoom: Boolean,
     onDismiss: () -> Unit,
     onPlaylist: () -> Unit,
+    onImportSpotify: () -> Unit,
     onRadio: () -> Unit,
     onListenTogether: () -> Unit,
 ) {
@@ -212,6 +231,12 @@ private fun CreateSheet(
                     title = stringResource(Res.string.local_playlist),
                     subtitle = stringResource(Res.string.create_playlist_description),
                     onClick = onPlaylist,
+                )
+                CreateRow(
+                    icon = SimpIcons.PlaylistAdd,
+                    title = "Import Spotify playlist",
+                    subtitle = "Paste a public Spotify playlist share link",
+                    onClick = onImportSpotify,
                 )
                 CreateRow(
                     icon = SimpIcons.Sensors,
@@ -291,6 +316,7 @@ private fun SheetHandle() {
 fun CreateLocalPlaylistSheet(
     onDismiss: () -> Unit,
     onCreate: (String) -> Unit,
+    onImportSpotify: (() -> Unit)? = null,
     sharedViewModel: SharedViewModel = koinInject(),
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -345,6 +371,22 @@ fun CreateLocalPlaylistSheet(
                             .align(Alignment.CenterHorizontally),
                 ) {
                     Text(text = stringResource(Res.string.create))
+                }
+                if (onImportSpotify != null) {
+                    TextButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                sheetState.hide()
+                                onImportSpotify()
+                            }
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.CenterHorizontally),
+                    ) {
+                        Text(text = "Or import from Spotify link")
+                    }
                 }
                 EndOfModalBottomSheet()
             }

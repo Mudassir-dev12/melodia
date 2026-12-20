@@ -74,6 +74,8 @@ import com.maxrave.simpmusic.ui.component.Chip
 import com.maxrave.simpmusic.ui.component.CreateLocalPlaylistSheet
 import com.maxrave.simpmusic.ui.component.EndOfPage
 import com.maxrave.simpmusic.ui.component.GridLibraryPlaylist
+import com.maxrave.simpmusic.ui.component.ImportSpotifyPlaylistSheet
+import com.maxrave.simpmusic.ui.navigation.destination.list.LocalPlaylistDestination
 import com.maxrave.simpmusic.ui.component.LibraryItem
 import com.maxrave.simpmusic.ui.component.LibraryItemState
 import com.maxrave.simpmusic.ui.component.LibraryItemType
@@ -177,6 +179,7 @@ fun LibraryScreen(
         mutableStateOf(0.dp)
     }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showImportSpotifySheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(nowPlaying) {
         Logger.w("LibraryScreen", "Check nowPlaying: $nowPlaying")
@@ -453,6 +456,19 @@ fun LibraryScreen(
         CreateLocalPlaylistSheet(
             onDismiss = { showAddSheet = false },
             onCreate = viewModel::createPlaylist,
+            onImportSpotify = {
+                showAddSheet = false
+                showImportSpotifySheet = true
+            },
+        )
+    }
+    if (showImportSpotifySheet) {
+        ImportSpotifyPlaylistSheet(
+            onDismiss = { showImportSpotifySheet = false },
+            onPlaylistImported = { viewModel.getLocalPlaylist() },
+            onOpenPlaylist = { id ->
+                navController.navigate(LocalPlaylistDestination(id))
+            },
         )
     }
     Column(

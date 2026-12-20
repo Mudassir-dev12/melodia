@@ -37,6 +37,7 @@ import com.maxrave.simpmusic.viewModel.AutoEqViewModel
 import com.maxrave.simpmusic.viewModel.SettingsViewModel
 import com.maxrave.simpmusic.viewModel.SharedViewModel
 import com.maxrave.simpmusic.viewModel.SongSelectionViewModel
+import com.maxrave.simpmusic.viewModel.SpotifyPlaylistImportViewModel
 import com.maxrave.simpmusic.viewModel.TasteViewModel
 import com.maxrave.simpmusic.viewModel.WrappedViewModel
 import org.koin.core.module.dsl.viewModel
@@ -271,6 +272,12 @@ val viewModelModule =
                 repository = get(),
                 dataStore = get(),
                 bridge = get(),
+            )
+        }
+        single {
+            SpotifyPlaylistImportViewModel(
+                searchRepository = get(),
+                localPlaylistRepository = get(),
             )
         }
 
