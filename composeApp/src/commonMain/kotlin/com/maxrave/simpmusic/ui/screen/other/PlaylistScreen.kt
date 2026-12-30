@@ -113,6 +113,7 @@ import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.LoadingDialog
 import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
 import com.maxrave.simpmusic.ui.component.PlaylistBottomSheet
+import com.maxrave.simpmusic.ui.component.PlaylistHighlightsOverlay
 import com.maxrave.simpmusic.ui.component.RippleIconButton
 import com.maxrave.simpmusic.ui.component.SongFullWidthItems
 import com.maxrave.simpmusic.ui.component.liquidGlass
@@ -125,6 +126,7 @@ import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
+import com.maxrave.simpmusic.ui.icon.PlayCircle
 import com.maxrave.simpmusic.ui.icon.Search
 import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
@@ -295,6 +297,7 @@ fun PlaylistScreen(
     val onPlaylistMoreClick: () -> Unit = {
         playlistBottomSheetShow = true
     }
+    var showHighlights by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(key1 = id) {
         if (id != uiState.data?.id) {
@@ -707,6 +710,24 @@ fun PlaylistScreen(
                                                                         )
                                                                     }
                                                                 }
+                                                                if (tracks.isNotEmpty()) {
+                                                                    Box(
+                                                                        modifier =
+                                                                            Modifier
+                                                                                .size(48.dp)
+                                                                                .clip(CircleShape)
+                                                                                .background(Color.White.copy(alpha = 0.12f))
+                                                                                .clickable { showHighlights = true },
+                                                                        contentAlignment = Alignment.Center,
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = SimpIcons.PlayCircle,
+                                                                            contentDescription = "Playlist Highlights",
+                                                                            tint = Color.White,
+                                                                            modifier = Modifier.size(22.dp),
+                                                                        )
+                                                                    }
+                                                                }
                                                                 if (!data.isRadio) {
                                                                     Box(
                                                                         modifier =
@@ -917,6 +938,24 @@ fun PlaylistScreen(
                                                                     text = if (isThisPlaying) "Pause" else "Play",
                                                                     color = Color.Black,
                                                                     style = typo().labelLarge,
+                                                                )
+                                                            }
+                                                        }
+                                                        if (tracks.isNotEmpty()) {
+                                                            Box(
+                                                                modifier =
+                                                                    Modifier
+                                                                        .size(48.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(Color.White.copy(alpha = 0.12f))
+                                                                        .clickable { showHighlights = true },
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = SimpIcons.PlayCircle,
+                                                                    contentDescription = "Playlist Highlights",
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(22.dp),
                                                                 )
                                                             }
                                                         }
@@ -1423,6 +1462,20 @@ fun PlaylistScreen(
                 viewModel.makeToast("Error: ${state.message}")
                 navController.navigateUp()
             }
+        }
+        if (showHighlights && tracks.isNotEmpty()) {
+            PlaylistHighlightsOverlay(
+                playlistTitle = (uiState as? PlaylistUIState.Success)?.data?.title ?: "Playlist",
+                tracks = tracks,
+                sharedViewModel = sharedViewModel,
+                onPlayTrackFromStart = { track ->
+                    viewModel.onUIEvent(PlaylistUIEvent.ItemClick(track.videoId))
+                },
+                onAddToQueue = { track ->
+                    sharedViewModel.addListToQueue(arrayListOf(track))
+                },
+                onDismiss = { showHighlights = false },
+            )
         }
     }
 }

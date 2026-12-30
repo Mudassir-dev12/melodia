@@ -77,7 +77,7 @@ class MelodiaUpdaterTest {
                     },
                 )
             val badHttp = MelodiaGitHubUpdateSource(client, apiUrl = "http://api.github.com/repos/Mudassir-dev12/melodia/releases/latest")
-            val badHost = MelodiaGitHubUpdateSource(client, apiUrl = "https://simpmusic.org/releases/latest")
+            val badHost = MelodiaGitHubUpdateSource(client, apiUrl = "https://unapproved.example/releases/latest")
 
             assertTrue(badHttp.fetchLatestRelease().isFailure)
             assertTrue(badHost.fetchLatestRelease().isFailure)

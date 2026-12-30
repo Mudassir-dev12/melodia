@@ -141,6 +141,7 @@ import com.maxrave.simpmusic.ui.component.LiquidGlassIconButton
 import com.maxrave.simpmusic.ui.component.LoadingDialog
 import com.maxrave.simpmusic.ui.component.LocalPlaylistBottomSheet
 import com.maxrave.simpmusic.ui.component.NowPlayingBottomSheet
+import com.maxrave.simpmusic.ui.component.PlaylistHighlightsOverlay
 import com.maxrave.simpmusic.ui.component.PlaylistSongTrimDialog
 import com.maxrave.simpmusic.ui.component.PlaylistTrimManager
 import com.maxrave.simpmusic.ui.component.TrimMode
@@ -162,6 +163,7 @@ import com.maxrave.simpmusic.ui.icon.DownloadForOffline
 import com.maxrave.simpmusic.ui.icon.MoreVert
 import com.maxrave.simpmusic.ui.icon.Pause
 import com.maxrave.simpmusic.ui.icon.PlayArrow
+import com.maxrave.simpmusic.ui.icon.PlayCircle
 import com.maxrave.simpmusic.ui.icon.Shuffle
 import com.maxrave.simpmusic.ui.icon.SimpIcons
 import com.maxrave.simpmusic.ui.icon.Sort
@@ -269,6 +271,18 @@ fun LocalPlaylistScreen(
     )
     var shouldHideTopBar by rememberSaveable { mutableStateOf(false) }
     var shouldShowSuggestions by rememberSaveable { mutableStateOf(false) }
+    var showHighlights by rememberSaveable { mutableStateOf(false) }
+    var highlightTracks by remember { mutableStateOf<List<com.maxrave.domain.data.model.browse.album.Track>>(emptyList()) }
+    val highlightsScope = rememberCoroutineScope()
+    val openHighlights: () -> Unit = {
+        highlightsScope.launch {
+            val resolved = viewModel.getAllTracksForHighlights()
+            if (resolved.isNotEmpty()) {
+                highlightTracks = resolved
+                showHighlights = true
+            }
+        }
+    }
 
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
@@ -872,6 +886,24 @@ fun LocalPlaylistScreen(
                                                         )
                                                     }
                                                 }
+                                                if (trackPagingItems.itemCount > 0) {
+                                                    Box(
+                                                        modifier =
+                                                            Modifier
+                                                                .size(48.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color.White.copy(alpha = 0.12f))
+                                                                .clickable { openHighlights() },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SimpIcons.PlayCircle,
+                                                            contentDescription = "Playlist Highlights",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
+                                                    }
+                                                }
                                                 Box(
                                                     modifier =
                                                         Modifier
@@ -1116,6 +1148,24 @@ fun LocalPlaylistScreen(
                                                     text = if (isThisPlaying) "Pause" else "Play",
                                                     color = Color.Black,
                                                     style = typo().labelLarge,
+                                                )
+                                            }
+                                        }
+                                        if (trackPagingItems.itemCount > 0) {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .size(48.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.White.copy(alpha = 0.12f))
+                                                        .clickable { openHighlights() },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = SimpIcons.PlayCircle,
+                                                    contentDescription = "Playlist Highlights",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(22.dp),
                                                 )
                                             }
                                         }
@@ -1532,6 +1582,20 @@ fun LocalPlaylistScreen(
             song = songToTrim,
             playlistId = uiState.id,
             onDismiss = { trimTargetSong = null },
+        )
+    }
+    if (showHighlights && highlightTracks.isNotEmpty()) {
+        PlaylistHighlightsOverlay(
+            playlistTitle = uiState.title,
+            tracks = highlightTracks,
+            sharedViewModel = sharedViewModel,
+            onPlayTrackFromStart = { track ->
+                viewModel.onUIEvent(LocalPlaylistUIEvent.ItemClick(track.videoId))
+            },
+            onAddToQueue = { track ->
+                sharedViewModel.addListToQueue(arrayListOf(track))
+            },
+            onDismiss = { showHighlights = false },
         )
     }
     if (playlistBottomSheetShow) {

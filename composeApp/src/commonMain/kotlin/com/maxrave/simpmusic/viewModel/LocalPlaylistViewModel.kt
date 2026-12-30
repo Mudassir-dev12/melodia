@@ -1076,6 +1076,11 @@ class LocalPlaylistViewModel(
                 )
         }
     }
+
+    suspend fun getAllTracksForHighlights(): List<Track> =
+        localPlaylistRepository
+            .getFullPlaylistTracks(uiState.value.id, uiState.value.filterState)
+            .map { it.toTrack() }
 }
 
 sealed class LocalPlaylistUIEvent {
